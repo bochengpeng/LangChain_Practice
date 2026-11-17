@@ -13,7 +13,7 @@ from streamlit.runtime.scriptrunner import get_script_run_ctx
 
 ROOT = Path(__file__).resolve().parent.parent
 
-if get_script_run_ctx() is None:
+if get_script_run_ctx(suppress_warning=True) is None:
     # Started with "python src/app.py" (e.g. the IDE Run button): relaunch under Streamlit.
     # Headless skips Streamlit's first-run email prompt, which hangs in IDE consoles.
     import subprocess
