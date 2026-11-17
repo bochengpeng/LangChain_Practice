@@ -59,6 +59,7 @@ pip install -r requirements.txt
 copy .env.example .env      # then put your key in GOOGLE_API_KEY
 python src/baseline.py "How do I print on campus?"
 python src/graph.py                         # interactive, one thread per session
+streamlit run src/app.py                    # optional web chat UI (graph or baseline, route/source shown per reply)
 python src/demo.py                          # the two demonstrations -> results/demo_*.txt
 python tests/run_cases.py --label v1 --delay 4   # all 16 cases, both systems -> results/
 python -m pytest tests -q                   # offline graph/thread tests with a fake LLM (no API key)
