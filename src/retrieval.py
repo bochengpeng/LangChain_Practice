@@ -1,0 +1,97 @@
+"""Load the policy files and expose a LangChain retriever (BM25, no embeddings needed)."""
+import re
+from typing import Any, List
+
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+from langchain_text_splitters import MarkdownHeaderTextSplitter
+from pydantic import ConfigDict
+from rank_bm25 import BM25Okapi
+
+from config import DATA_DIR
+
+STOPWORDS = set(
+    "a an and are as at be by can could do does for from how i if in is it its me my of on or "
+    "please should so that the their then there this to us was we what when where which who will "
+    "with would you your".split()
+)
+# Words that appear in many questions but say nothing about the policy topic.
+GENERIC = {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
+
+
+def tokenize(text: str) -> List[str]:
+    text = text.lower().replace("wi-fi", "wifi")
+    tokens = []
+    for word in re.findall(r"[a-z0-9]+", text):
+        if word in STOPWORDS:
+            continue
+        for suffix in ("ing", "ed", "s"):
+            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+                word = word[: -len(suffix)]
+                break
+        tokens.append(word)
+    return tokens
+
+
+def load_policy_chunks() -> List[Document]:
+    """Read data/*.md, split by section, and keep the policy ID as chunk metadata."""
+    splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("##", "section")])
+    chunks: List[Document] = []
+    for path in sorted(DATA_DIR.glob("*.md")):
+        raw = path.read_text(encoding="utf-8")
+        match = re.search(r"Policy ID:\s*(P\d+)\s*-\s*(.+)", raw)
+        if not match:
+            raise ValueError(f"{path.name} has no 'Policy ID: Pn - Title' header")
+        policy_id, title = match.group(1), match.group(2).strip()
+        for section in splitter.split_text(raw):
+            section_title = section.metadata.get("section")
+            if not section_title:  # intro text before the first '##' has no facts
+                continue
+            chunks.append(
+                Document(
+                    page_content=f"[{policy_id} {title}] {section_title}\n{section.page_content.strip()}",
+                    metadata={"source": policy_id, "title": title, "file": path.name},
+                )
+            )
+    return chunks
+
+
+class PolicyRetriever(BaseRetriever):
+    """BM25 retriever that drops chunks sharing no topical word with the query.
+
+    An empty result means "nothing relevant", which the graph turns into an abstain.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    chunks: List[Document]
+    bm25: Any
+    k: int = 3
+    min_score: float = 0.5
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun | None = None
+    ) -> List[Document]:
+        tokens = [t for t in tokenize(query) if t not in GENERIC]
+        if not tokens:
+            return []
+        scores = self.bm25.get_scores(tokens)
+        ranked = sorted(zip(scores, self.chunks), key=lambda pair: pair[0], reverse=True)
+        results = []
+        for score, doc in ranked[: self.k]:
+            if score > self.min_score:
+                results.append(
+                    Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
+                )
+        return results
+
+
+def build_retriever(k: int = 3) -> PolicyRetriever:
+    chunks = load_policy_chunks()
+    bm25 = BM25Okapi([tokenize(c.page_content) for c in chunks])
+    return PolicyRetriever(chunks=chunks, bm25=bm25, k=k)
+
+
+def format_passages(docs: List[Document]) -> str:
+    return "\n\n".join(d.page_content for d in docs)
