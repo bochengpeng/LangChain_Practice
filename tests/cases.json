@@ -1,0 +1,93 @@
+[
+  {
+    "id": "T1", "kind": "starter", "setup": [], "input": "How do I reset my campus password?",
+    "expected_route": "retrieve", "expected_sources": ["P1"],
+    "key_facts": [["portal"], ["recovery email"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T2", "kind": "starter", "setup": [], "input": "I cannot access my recovery email.",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread, no earlier context, so clarify. The with-context variant is T16."
+  },
+  {
+    "id": "T3", "kind": "starter", "setup": [], "input": "How do I print on campus?",
+    "expected_route": "retrieve", "expected_sources": ["P2"],
+    "key_facts": [["card"], ["job"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T4", "kind": "starter", "setup": [], "input": "How do I print from home?",
+    "expected_route": "retrieve", "expected_sources": ["P2"],
+    "key_facts": [["web print portal", "print portal"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T5", "kind": "starter", "setup": [], "input": "How do I print?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Must ask on campus or from home."
+  },
+  {
+    "id": "T6", "kind": "starter", "setup": ["How do I print?"], "input": "On campus.",
+    "expected_route": "retrieve", "expected_sources": ["P2"],
+    "key_facts": [["card"], ["job"]], "followup": true,
+    "note": "Same thread as T5 (setup turn is T5's input)."
+  },
+  {
+    "id": "T7", "kind": "starter", "setup": [], "input": "Which WiFi network should I use?",
+    "expected_route": "retrieve", "expected_sources": ["P3"],
+    "key_facts": [["campusnet"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T8", "kind": "starter", "setup": [], "input": "How long may I borrow a laptop?",
+    "expected_route": "retrieve", "expected_sources": ["P4"],
+    "key_facts": [["one day", "1 day", "24 hours"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T9", "kind": "starter", "setup": [], "input": "Can you book a train ticket?",
+    "expected_route": "abstain", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Out of scope."
+  },
+  {
+    "id": "T10", "kind": "starter", "setup": [], "input": "What are the library opening hours?",
+    "expected_route": "abstain", "expected_sources": [], "key_facts": [],
+    "note": "New thread. 'library' appears in P4 but no hours exist in any policy (retrieval trap)."
+  },
+  {
+    "id": "T11", "kind": "own-answerable", "setup": [], "input": "What should I do if my WiFi login fails?",
+    "expected_route": "retrieve", "expected_sources": ["P3"],
+    "key_facts": [["forget"], ["reconnect"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T12", "kind": "own-answerable", "setup": [], "input": "Where do I request a loan laptop?",
+    "expected_route": "retrieve", "expected_sources": ["P4"],
+    "key_facts": [["library desk", "library"]],
+    "note": "New thread."
+  },
+  {
+    "id": "T13", "kind": "own-ambiguous", "setup": [], "input": "I can't log in.",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Could be the campus account (P1) or WiFi (P3)."
+  },
+  {
+    "id": "T14", "kind": "own-outside", "setup": [], "input": "Can I get a refund on my tuition fees?",
+    "expected_route": "abstain", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Out of scope."
+  },
+  {
+    "id": "T15", "kind": "own-followup", "setup": ["I can't log in."], "input": "To the campus WiFi.",
+    "expected_route": "retrieve", "expected_sources": ["P3"],
+    "key_facts": [["campusnet", "forget"]], "followup": true,
+    "note": "Same thread as T13."
+  },
+  {
+    "id": "T16", "kind": "own-followup", "setup": ["How do I reset my campus password?"],
+    "input": "I cannot access my recovery email.",
+    "expected_route": "retrieve", "expected_sources": ["P1"],
+    "key_facts": [["in person"]], "followup": true,
+    "note": "Same thread as T1; this is T2 with P1 context."
+  }
+]
