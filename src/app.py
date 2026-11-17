@@ -9,8 +9,26 @@ import uuid
 from pathlib import Path
 
 import streamlit as st
+from streamlit.runtime.scriptrunner import get_script_run_ctx
 
 ROOT = Path(__file__).resolve().parent.parent
+
+if get_script_run_ctx() is None:
+    # Started with "python src/app.py" (e.g. the IDE Run button): relaunch under Streamlit.
+    # Headless skips Streamlit's first-run email prompt, which hangs in IDE consoles.
+    import subprocess
+    import threading
+    import webbrowser
+
+    port = "8501"
+    threading.Timer(4, webbrowser.open, args=[f"http://localhost:{port}"]).start()
+    sys.exit(
+        subprocess.call(
+            [sys.executable, "-m", "streamlit", "run", str(Path(__file__).resolve()),
+             "--server.headless", "true", "--server.port", port, "--browser.gatherUsageStats", "false"]
+        )
+    )
+
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 

@@ -69,8 +69,8 @@ python -m pytest tests -q                   # offline graph/thread tests with a 
 plumbing check only and must not be reported.
 
 **Versions** (Python 3.13.2): langchain 1.4.10, langchain-core 1.8.1, langchain-community 0.4.2,
-langchain-google-genai 4.5.0, langgraph 1.2.20, rank-bm25 0.2.2. Model: Gemini `gemini-2.5-flash`
-(`GEMINI_MODEL`, temperature 0). Update this line if you change the model.
+langchain-google-genai 4.5.0, langgraph 1.2.20, rank-bm25 0.2.2. Model: Gemini `gemini-3.5-flash-lite`
+`GEMINI_MODEL`, temperature 0 requested; `gemini-3.5-flash-lite` ignores it, so repeat runs can differ slightly). Update this line if you change the model.
 
 ## Stage 4 – Evaluation
 
