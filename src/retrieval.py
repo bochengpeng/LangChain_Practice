@@ -1,9 +1,10 @@
 """Load the policy files and expose a LangChain retriever (BM25, no embeddings needed)."""
 import re
+from pathlib import Path
 from typing import Any, List
 
 from langchain_core.callbacks import CallbackManagerForRetrieverRun
-from langchain_core.documents import Document
+from langchain_core.documents.base import Document
 from langchain_core.retrievers import BaseRetriever
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 from pydantic import ConfigDict
@@ -38,7 +39,8 @@ def load_policy_chunks() -> List[Document]:
     """Read data/*.md, split by section, and keep the policy ID as chunk metadata."""
     splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("##", "section")])
     chunks: List[Document] = []
-    for path in sorted(DATA_DIR.glob("*.md")):
+    policy_files: List[Path] = sorted(Path(DATA_DIR).glob("*.md"))
+    for path in policy_files:
         raw = path.read_text(encoding="utf-8")
         match = re.search(r"Policy ID:\s*(P\d+)\s*-\s*(.+)", raw)
         if not match:
