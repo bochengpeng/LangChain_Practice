@@ -22,5 +22,5 @@ def get_llm():
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     if not os.getenv("GOOGLE_API_KEY"):
-        raise RuntimeError("GOOGLE_API_KEY is not set. Copy .env.example to .env and add your key.")
+        raise RuntimeError("GOOGLE_API_KEY is not set. Please go to file .env and add your key.")
     return ChatGoogleGenerativeAI(model=model_name(), temperature=0, max_retries=3, timeout=60)

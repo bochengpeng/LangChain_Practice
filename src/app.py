@@ -54,7 +54,6 @@ def new_conversation():
     st.session_state.thread_id = f"ui-{uuid.uuid4().hex[:8]}"
     st.session_state.history = []
 
-
 st.set_page_config(page_title="Campus IT Helpdesk", page_icon="💬")
 st.title("Campus IT Helpdesk")
 st.caption("Fictional policies only: P1 Account access, P2 Printing, P3 WiFi, P4 Laptop loans.")

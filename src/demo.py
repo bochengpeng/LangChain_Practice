@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from graph import ask, build_graph  # noqa: E402
-from retrieval import build_retriever  # noqa: E402
+from graph import ask, build_graph
+from retrieval import build_retriever
 
 DEMOS = {
     "demo_clarify_then_answer": ["How do I print?", "On campus."],
@@ -37,7 +37,7 @@ def main():
             out = ask(graph, text, thread)
             lines += [
                 f"Student: {text}",
-                f"  [route={out['route']} sources={out['retrieved_sources']}]",
+                f"[route={out['route']} sources={out['retrieved_sources']}]",
                 f"Assistant: {out['answer']}",
             ]
         transcript = "\n".join(lines)
