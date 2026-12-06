@@ -1,4 +1,6 @@
-"""Stage 3: LangGraph workflow with state, routing, clarification, retrieval and abstention."""
+"""Stage 3: LangGraph workflow with state, routing, clarification, retrieval, abstention and LangMem."""
+import argparse
+from functools import partial
 import logging
 import sys
 import uuid
@@ -8,13 +10,16 @@ from langchain_core.messages.ai import AIMessage
 from langchain_core.messages.base import BaseMessage
 from langchain_core.messages.human import HumanMessage
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from baseline import cited_sources
 from config import get_llm
+from memory import build_memory_manager, build_memory_store, format_memories, load_user_memories
 from prompts import CLASSIFY_PROMPT, GRAPH_ANSWER_PROMPT, POLICY_CATALOG
 from retrieval import build_retriever, format_passages
 
@@ -27,9 +32,10 @@ ABSTAIN_MESSAGE = (
 
 
 class AgentState(TypedDict, total=False):
-    messages: Annotated[List[BaseMessage], add_messages]  # whole conversation
-    current_question: str   # complete standalone question for this turn
-    route: str              # clarify | retrieve | abstain (path taken this turn)
+    messages: Annotated[List[BaseMessage], add_messages]  # whole conversation (short-term, per thread_id)
+    user_memories: List[str]  # long-term preferences recalled via LangMem (per user_id)
+    current_question: str     # complete standalone question for this turn
+    route: str                # clarify | retrieve | abstain (path taken this turn)
     missing_detail: Optional[str]
     clarifying_question: Optional[str]
     pending_question: Optional[str]  # unresolved question kept across turns by clarify
@@ -61,128 +67,197 @@ def _history(messages: List[BaseMessage], keep: int = 6) -> str:
     return "\n".join(lines) or "(none)"
 
 
-def build_graph(llm=None, retriever=None, checkpointer=None):
-    llm = llm or get_llm()
-    retriever = retriever or build_retriever()
-    classifier = CLASSIFY_PROMPT | llm.with_structured_output(Classification)
-    answerer = GRAPH_ANSWER_PROMPT | llm | StrOutputParser()
+def _user_id(config: Optional[RunnableConfig]) -> Optional[str]:
+    if not config:
+        return None
+    raw = config.get("configurable", {}).get("user_id")
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
-    def classify(state: AgentState) -> AgentState:
-        message = state["messages"][-1].content
-        prior = state["messages"][:-1]
-        result: Classification = classifier.invoke(
-            {
-                "catalog": POLICY_CATALOG,
-                "history": _history(prior),
-                "pending_question": state.get("pending_question") or "(none)",
-                "missing_detail": state.get("missing_detail") or "(none)",
-                "message": message,
-            }
-        )
-        # Explicit validation: a clarify route must say what is missing.
-        route = result.route
-        missing = result.missing_detail
-        if route == "clarify" and not missing:
-            missing = "more details about your request"
-        log.info("classify route=%s missing=%s question=%r", route, missing, result.standalone_question)
-        # Per-turn fields are reset here so state from the previous turn cannot leak into this one.
-        return {
-            "route": route,
-            "missing_detail": missing if route == "clarify" else None,
-            "clarifying_question": result.clarifying_question if route == "clarify" else None,
-            "current_question": result.standalone_question or message,
-            "retrieved_sources": [],
-            "retrieved_passages": "",
-            "final_answer": "",
+
+def classify(state: AgentState, config: RunnableConfig, *, store: BaseStore, classifier) -> AgentState:
+    message = state["messages"][-1].content
+    prior = state["messages"][:-1]
+    memories = load_user_memories(store, _user_id(config))
+    result: Classification = classifier.invoke(
+        {
+            "catalog": POLICY_CATALOG,
+            "user_memories": format_memories(memories),
+            "history": _history(prior),
+            "pending_question": state.get("pending_question") or "(none)",
+            "missing_detail": state.get("missing_detail") or "(none)",
+            "message": message,
         }
+    )
+    route = result.route
+    missing = None
+    clarifying_question = None
+    if route == "clarify":
+        missing = result.missing_detail or "more details about your request"
+        clarifying_question = result.clarifying_question
+    log.info(
+        "classify route=%s missing=%s memories=%d question=%r",
+        route, missing, len(memories), result.standalone_question,
+    )
+    # Per-turn fields are reset here so state from the previous turn cannot leak into this one.
+    return {
+        "user_memories": memories,
+        "route": route,
+        "missing_detail": missing,
+        "clarifying_question": clarifying_question,
+        "current_question": result.standalone_question or message,
+        "retrieved_sources": [],
+        "retrieved_passages": "",
+        "final_answer": "",
+    }
 
-    def clarify(state: AgentState) -> AgentState:
-        text = state.get("clarifying_question") or (
-            f"To help you, I need one more detail: {state['missing_detail']}. Could you tell me?"
-        )
-        return {
-            "pending_question": state["current_question"],  # remembered for the next turn
-            "final_answer": text,
-            "messages": [AIMessage(content=text)],
+
+def clarify(state: AgentState) -> AgentState:
+    text = state.get("clarifying_question") or (
+        f"To help you, I need one more detail: {state['missing_detail']}. Could you tell me?"
+    )
+    return {
+        "pending_question": state["current_question"],  # remembered for the next turn
+        "final_answer": text,
+        "messages": [AIMessage(content=text)],
+    }
+
+
+def retrieve(state: AgentState, retriever) -> AgentState:
+    docs = retriever.invoke(state["current_question"])
+    sources = sorted({d.metadata["source"] for d in docs})
+    log.info("retrieve sources=%s", sources)
+    return {
+        "retrieved_sources": sources,
+        "retrieved_passages": format_passages(docs),
+        "pending_question": None,  # the question is now being handled
+        "missing_detail": None,
+    }
+
+
+def answer(state: AgentState, answerer) -> AgentState:
+    text = answerer.invoke(
+        {
+            "user_memories": format_memories(state.get("user_memories", [])),
+            "passages": state["retrieved_passages"],
+            "question": state["current_question"],
         }
-
-    def retrieve(state: AgentState) -> AgentState:
-        docs = retriever.invoke(state["current_question"])
-        sources = sorted({d.metadata["source"] for d in docs})
-        log.info("retrieve sources=%s", sources)
-        return {
-            "retrieved_sources": sources,
-            "retrieved_passages": format_passages(docs),
-            "pending_question": None,  # the question is now being handled
-            "missing_detail": None,
-        }
-
-    def answer(state: AgentState) -> AgentState:
-        text = answerer.invoke(
-            {"passages": state["retrieved_passages"], "question": state["current_question"]}
-        ).strip()
-        if text.upper().startswith("NOT_COVERED") or not cited_sources(text):
-            # Validation: no supported, cited answer means we abstain instead of guessing.
-            log.info("answer validation failed -> abstain (%r)", text[:60])
-            return {"route": "abstain", "final_answer": ABSTAIN_MESSAGE,
-                    "messages": [AIMessage(content=ABSTAIN_MESSAGE)]}
-        return {"final_answer": text, "messages": [AIMessage(content=text)]}
-
-    def abstain(state: AgentState) -> AgentState:
+    ).strip()
+    if text.upper().startswith("NOT_COVERED") or not cited_sources(text):
+        # Validation: no supported, cited answer means we abstain instead of guessing.
+        log.info("answer validation failed -> abstain (%r)", text[:60])
         return {
             "route": "abstain",
-            "pending_question": None,
             "final_answer": ABSTAIN_MESSAGE,
             "messages": [AIMessage(content=ABSTAIN_MESSAGE)],
         }
+    return {"final_answer": text, "messages": [AIMessage(content=text)]}
 
-    def after_classify(state: AgentState) -> str:
-        return state["route"]
 
-    def after_retrieve(state: AgentState) -> str:
-        return "answer" if state["retrieved_sources"] else "abstain"
+def abstain(state: AgentState) -> AgentState:
+    return {
+        "route": "abstain",
+        "pending_question": None,
+        "final_answer": ABSTAIN_MESSAGE,
+        "messages": [AIMessage(content=ABSTAIN_MESSAGE)],
+    }
 
-    g = StateGraph(AgentState)
-    g.add_node("classify", classify)
-    g.add_node("clarify", clarify)
-    g.add_node("retrieve", retrieve)
-    g.add_node("answer", answer)
-    g.add_node("abstain", abstain)
-    g.add_edge(START, "classify")
-    g.add_conditional_edges(
+
+def remember(state: AgentState, config: RunnableConfig, *, store: BaseStore, memory_manager) -> AgentState:
+    """Use LangMem to extract or update durable user preferences in the LangGraph store."""
+    uid = _user_id(config)
+    if not uid:
+        return {}
+    recent = state["messages"][-2:]
+    try:
+        memory_manager.invoke({"messages": recent}, config=config)
+    except Exception as exc:
+        log.warning("LangMem memory update skipped for user=%s: %s", uid, exc)
+    updated = load_user_memories(store, uid)
+    log.info("remember user=%s memories=%d", uid, len(updated))
+    return {"user_memories": updated}
+
+
+def after_classify(state: AgentState) -> str:
+    return state["route"]
+
+
+def after_retrieve(state: AgentState) -> str:
+    if state["retrieved_sources"]:
+        return "answer"
+    return "abstain"
+
+
+def build_graph(llm=None, retriever=None, checkpointer=None, store=None, memory_manager=None):
+    llm = llm or get_llm()
+    retriever = retriever or build_retriever()
+    store = store or build_memory_store()
+    memory_manager = memory_manager or build_memory_manager(llm, store)
+    classifier = CLASSIFY_PROMPT | llm.with_structured_output(Classification)
+    answerer = GRAPH_ANSWER_PROMPT | llm | StrOutputParser()
+
+    workflow = StateGraph(AgentState)
+    workflow.add_node("classify", partial(classify, classifier=classifier))
+    workflow.add_node("clarify", clarify)
+    workflow.add_node("retrieve", partial(retrieve, retriever=retriever))
+    workflow.add_node("answer", partial(answer, answerer=answerer))
+    workflow.add_node("abstain", abstain)
+    workflow.add_node("remember", partial(remember, memory_manager=memory_manager))
+    workflow.add_edge(START, "classify")
+    workflow.add_conditional_edges(
         "classify", after_classify, {"clarify": "clarify", "retrieve": "retrieve", "abstain": "abstain"}
     )
-    g.add_conditional_edges("retrieve", after_retrieve, {"answer": "answer", "abstain": "abstain"})
-    g.add_edge("clarify", END)
-    g.add_edge("answer", END)
-    g.add_edge("abstain", END)
-    return g.compile(checkpointer=checkpointer or MemorySaver())
+    workflow.add_conditional_edges("retrieve", after_retrieve, {"answer": "answer", "abstain": "abstain"})
+    workflow.add_edge("clarify", "remember")
+    workflow.add_edge("answer", "remember")
+    workflow.add_edge("abstain", "remember")
+    workflow.add_edge("remember", END)
+
+    return workflow.compile(checkpointer=checkpointer or MemorySaver(), store=store)
 
 
-def ask(graph, text: str, thread_id: str) -> Dict:
+def ask(graph, text: str, thread_id: str, user_id: Optional[str] = None) -> Dict:
     """Send one user turn into a conversation thread and return the turn's outcome."""
+    configurable: Dict[str, str] = {"thread_id": thread_id}
+    if user_id and user_id.strip():
+        configurable["user_id"] = user_id.strip()
     state = graph.invoke(
         {"messages": [HumanMessage(content=text)]},
-        config={"configurable": {"thread_id": thread_id}},
+        config={"configurable": configurable},
     )
     return {
         "route": state["route"],
         "answer": state["final_answer"],
         "retrieved_sources": state.get("retrieved_sources", []),
         "current_question": state.get("current_question", ""),
+        "user_memories": state.get("user_memories", []),
     }
 
 
-if __name__ == "__main__":
+def run_cli() -> None:
+    parser = argparse.ArgumentParser(description="Interactive Campus IT Helpdesk (LangGraph + LangMem).")
+    parser.add_argument("--user", default=None, help="Optional user_id to enable cross-thread LangMem memory.")
+    parser.add_argument("question", nargs="*", help="Optional initial question.")
+    args = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
     graph = build_graph()
     thread = f"cli-{uuid.uuid4().hex[:8]}"
-    print(f"Campus helpdesk (thread {thread}). Empty line to quit.")
-    first = " ".join(sys.argv[1:])
+    user_label = f", user {args.user}" if args.user else ", anonymous (no LangMem)"
+    print(f"Campus helpdesk (thread {thread}{user_label}). Type /new for a new thread, empty line to quit.")
+    first = " ".join(args.question)
     while True:
         text = first or input("> ").strip()
         first = ""
         if not text:
             break
-        out = ask(graph, text, thread)
-        print(f"[route={out['route']} sources={out['retrieved_sources']}]\n{out['answer']}\n")
+        if text == "/new":
+            thread = f"cli-{uuid.uuid4().hex[:8]}"
+            print(f"Started new thread {thread} (user={args.user or 'anonymous'}).\n")
+            continue
+        out = ask(graph, text, thread, user_id=args.user)
+        mem_info = f" memories={len(out['user_memories'])}" if args.user else ""
+        print(f"[route={out['route']} sources={out['retrieved_sources']}{mem_info}]\n{out['answer']}\n")
+
+
+if __name__ == "__main__":
+    run_cli()

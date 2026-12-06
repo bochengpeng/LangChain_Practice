@@ -1,30 +1,29 @@
 """Stage 2: fixed LangChain baseline. Always retrieves and answers; no routing, no memory."""
+from functools import partial
 import re
 import sys
 from typing import Dict
 
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnableLambda, RunnablePassthrough
+from langchain_core.runnables import RunnableLambda
 
 from config import get_llm
 from prompts import BASELINE_ANSWER_PROMPT
 from retrieval import build_retriever, format_passages
 
 
+def baseline_step(question: str, retriever, answer_chain) -> Dict:
+    docs = retriever.invoke(question)
+    answer = answer_chain.invoke({"passages": format_passages(docs), "question": question})
+    return {"docs": docs, "answer": answer}
+
+
 def build_baseline(llm=None, retriever=None):
-    """retriever -> prompt -> model -> parser, as one fixed chain."""
+    """Fixed pipeline: retrieve -> prompt -> model -> parse. Takes a question string."""
     llm = llm or get_llm()
     retriever = retriever or build_retriever()
-    return (
-        {
-            "docs": RunnableLambda(lambda q: retriever.invoke(q)),
-            "question": RunnablePassthrough(),
-        }
-        | RunnablePassthrough.assign(passages=lambda x: format_passages(x["docs"]))
-        | RunnablePassthrough.assign(
-            answer=BASELINE_ANSWER_PROMPT | llm | StrOutputParser()
-        )
-    )
+    answer_chain = BASELINE_ANSWER_PROMPT | llm | StrOutputParser()
+    return RunnableLambda(partial(baseline_step, retriever=retriever, answer_chain=answer_chain))
 
 
 def run_baseline(chain, question: str) -> Dict:
@@ -44,9 +43,13 @@ def cited_sources(answer: str):
     return sorted(ids)
 
 
-if __name__ == "__main__":
+def run_cli() -> None:
     chain = build_baseline()
     question = " ".join(sys.argv[1:]) or "How do I reset my campus password?"
     result = run_baseline(chain, question)
     print(result["answer"])
     print("retrieved:", result["retrieved_sources"])
+
+
+if __name__ == "__main__":
+    run_cli()

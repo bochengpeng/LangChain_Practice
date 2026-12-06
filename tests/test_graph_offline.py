@@ -53,3 +53,57 @@ def test_pending_question_cleared_after_answer(graph):
     ask(graph, "On campus.", "t1")
     state = graph.get_state({"configurable": {"thread_id": "t1"}}).values
     assert state["pending_question"] is None
+
+
+def test_langmem_remembers_preference_across_threads(graph):
+    first = ask(graph, "I usually print from home. How do I print?", "alice-1", user_id="alice")
+    assert first["route"] == "retrieve"
+    assert any("from home" in m.lower() for m in first["user_memories"])
+
+    # Brand-new thread for the same user_id recalls the saved preference without asking again.
+    second = ask(graph, "How do I print?", "alice-2", user_id="alice")
+    assert second["route"] == "retrieve"
+    assert second["retrieved_sources"] == ["P2"]
+    assert "from home" in second["current_question"].lower()
+
+
+def test_langmem_isolates_different_users(graph):
+    ask(graph, "I usually print from home. How do I print?", "alice-1", user_id="alice")
+
+    bob = ask(graph, "How do I print?", "bob-1", user_id="bob")
+    assert bob["route"] == "clarify"
+    assert bob["user_memories"] == []
+
+    anon = ask(graph, "How do I print?", "anon-1")
+    assert anon["route"] == "clarify"
+    assert anon["user_memories"] == []
+
+
+def test_langmem_updates_and_clears_preference(graph):
+    from memory import clear_user_memories, load_user_memories
+
+    ask(graph, "I usually print from home. How do I print?", "alice-1", user_id="alice")
+    ask(graph, "I always print on campus now. How do I print?", "alice-2", user_id="alice")
+
+    recalled = ask(graph, "How do I print?", "alice-3", user_id="alice")
+    assert recalled["route"] == "retrieve"
+    assert "on campus" in recalled["current_question"].lower()
+
+    removed = clear_user_memories(graph.store, "alice")
+    assert removed >= 1
+    assert load_user_memories(graph.store, "alice") == []
+    after_clear = ask(graph, "How do I print?", "alice-4", user_id="alice")
+    assert after_clear["route"] == "clarify"
+
+
+def test_build_memory_manager_uses_real_langmem():
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    from langmem.knowledge.extraction import MemoryStoreManager
+
+    from memory import build_memory_manager, build_memory_store
+
+    store = build_memory_store()
+    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash-lite", google_api_key="test-dummy-key", temperature=0)
+    manager = build_memory_manager(llm, store)
+    assert isinstance(manager, MemoryStoreManager)
+    assert manager.namespace({"configurable": {"user_id": "alice"}}) == ("helpdesk", "alice", "memories")

@@ -21,41 +21,45 @@ STOPWORDS = set(
 GENERIC = {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
 
 
+def stem_word(word: str) -> str:
+    for suffix in ("ing", "ed", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            return word[: -len(suffix)]
+    return word
+
+
 def tokenize(text: str) -> List[str]:
     text = text.lower().replace("wi-fi", "wifi")
-    tokens = []
-    for word in re.findall(r"[a-z0-9]+", text):
-        if word in STOPWORDS:
+    return [stem_word(word) for word in re.findall(r"[a-z0-9]+", text) if word not in STOPWORDS]
+
+
+def parse_policy_file(path: Path, splitter: MarkdownHeaderTextSplitter) -> List[Document]:
+    raw = path.read_text(encoding="utf-8")
+    match = re.search(r"Policy ID:\s*(P\d+)\s*-\s*(.+)", raw)
+    if not match:
+        raise ValueError(f"{path.name} has no 'Policy ID: Pn - Title' header")
+    policy_id, title = match.group(1), match.group(2).strip()
+    chunks: List[Document] = []
+    for section in splitter.split_text(raw):
+        section_title = section.metadata.get("section")
+        if not section_title:  # intro text before the first '##' has no facts
             continue
-        for suffix in ("ing", "ed", "s"):
-            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
-                word = word[: -len(suffix)]
-                break
-        tokens.append(word)
-    return tokens
+        chunks.append(
+            Document(
+                page_content=f"[{policy_id} {title}] {section_title}\n{section.page_content.strip()}",
+                metadata={"source": policy_id, "title": title, "file": path.name},
+            )
+        )
+    return chunks
 
 
 def load_policy_chunks() -> List[Document]:
     """Read data/*.md, split by section, and keep the policy ID as chunk metadata."""
     splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("##", "section")])
-    chunks: List[Document] = []
     policy_files: List[Path] = sorted(Path(DATA_DIR).glob("*.md"))
+    chunks: List[Document] = []
     for path in policy_files:
-        raw = path.read_text(encoding="utf-8")
-        match = re.search(r"Policy ID:\s*(P\d+)\s*-\s*(.+)", raw)
-        if not match:
-            raise ValueError(f"{path.name} has no 'Policy ID: Pn - Title' header")
-        policy_id, title = match.group(1), match.group(2).strip()
-        for section in splitter.split_text(raw):
-            section_title = section.metadata.get("section")
-            if not section_title:  # intro text before the first '##' has no facts
-                continue
-            chunks.append(
-                Document(
-                    page_content=f"[{policy_id} {title}] {section_title}\n{section.page_content.strip()}",
-                    metadata={"source": policy_id, "title": title, "file": path.name},
-                )
-            )
+        chunks.extend(parse_policy_file(path, splitter))
     return chunks
 
 
@@ -80,13 +84,11 @@ class PolicyRetriever(BaseRetriever):
             return []
         scores = self.bm25.get_scores(tokens)
         ranked = sorted(zip(scores, self.chunks), key=lambda pair: pair[0], reverse=True)
-        results = []
-        for score, doc in ranked[: self.k]:
-            if score > self.min_score:
-                results.append(
-                    Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
-                )
-        return results
+        return [
+            Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
+            for score, doc in ranked[: self.k]
+            if score > self.min_score
+        ]
 
 
 def build_retriever(k: int = 3) -> PolicyRetriever:

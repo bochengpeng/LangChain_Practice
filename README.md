@@ -41,11 +41,18 @@ Per-turn fields are reset in `classify`; `pending_question` is set by `clarify` 
 Always retrieves and answers; stateless. Its "route" in the results is *inferred from the answer text*
 (cites a source → answered; "not covered" wording → abstain; ends with "?" → clarify), because it has no router.
 
-## Stage 3 – Graph (`src/graph.py`)
+## Stage 3 – Graph (`src/graph.py`) & LangMem (`src/memory.py`)
 
 `StateGraph` with `classify → clarify | retrieve | abstain`, `retrieve → answer | abstain`,
-`answer → abstain` when the model replies `NOT_COVERED` or gives no `Source:` line. `MemorySaver` persists state
-per `thread_id`. LangChain components inside nodes: retriever (`retrieve`), `ChatPromptTemplate` (all LLM nodes),
+`answer → abstain` when the model replies `NOT_COVERED` or gives no `Source:` line, and a final `remember` node.
+- **Short-term memory:** `MemorySaver` persists per-thread state (`messages`, `pending_question`, etc.) by `thread_id`.
+- **Long-term memory (LangMem):** `InMemoryStore` + `langmem.create_memory_store_manager` (`src/memory.py`) extracts and
+  updates durable, non-sensitive student preferences (`UserPreference`, e.g. usual printing location or answer style)
+  under `("helpdesk", user_id, "memories")` when a `user_id` is supplied. Later threads for the same `user_id` recall
+  those preferences, while different users and anonymous threads (`user_id=None`, used in the 16-case evaluation) stay
+  strictly isolated.
+
+LangChain components inside nodes: retriever (`retrieve`), `ChatPromptTemplate` (all LLM nodes),
 `with_structured_output(Classification)` (routing), `StrOutputParser` (answer). Route and source IDs are logged
 (`INFO` logger `helpdesk.graph`) and recorded in the results CSV.
 
@@ -58,19 +65,20 @@ of generic words (`campus`, `student`, …) keep "On campus." from matching ever
 pip install -r requirements.txt
 copy .env.example .env      # then put your key in GOOGLE_API_KEY
 python src/baseline.py "How do I print on campus?"
-python src/graph.py                         # interactive, one thread per session
-streamlit run src/app.py                    # optional web chat UI (graph or baseline, route/source shown per reply)
-python src/demo.py                          # the two demonstrations -> results/demo_*.txt
+python src/graph.py                         # interactive, thread-only (anonymous)
+python src/graph.py --user alice            # interactive with LangMem (/new starts a new thread)
+streamlit run src/app.py                    # optional web chat UI (User ID + LangMem sidebar)
+python src/demo.py                          # demonstrations -> results/demo_*.txt (includes LangMem demo)
 python tests/run_cases.py --label v1 --delay 4   # all 16 cases, both systems -> results/
-python -m pytest tests -q                   # offline graph/thread tests with a fake LLM (no API key)
+python -m pytest tests -q                   # offline graph/thread/LangMem/UI tests (no API key)
 ```
 
 `.env` is git-ignored. `python tests/run_cases.py --fake` runs the harness with a stub LLM; its numbers are a
 plumbing check only and must not be reported.
 
-**Versions** (Python 3.13.2): langchain 1.4.10, langchain-core 1.8.1, langchain-community 0.4.2,
-langchain-google-genai 4.5.0, langgraph 1.2.20, rank-bm25 0.2.2. Model: Gemini `gemini-3.5-flash-lite`
-`GEMINI_MODEL`, temperature 0 requested; `gemini-3.5-flash-lite` ignores it, so repeat runs can differ slightly). Update this line if you change the model.
+**Versions** (Python 3.13.2): langchain 1.4.10, langchain-core 1.8.5, langchain-community 0.4.2,
+langchain-google-genai 4.5.0, langgraph 1.2.20, langmem 0.0.30, rank-bm25 0.2.2. Model: Gemini `gemini-3.5-flash-lite`
+(`GEMINI_MODEL`, temperature 0 requested; `gemini-3.5-flash-lite` ignores it, so repeat runs can differ slightly). Update this line if you change the model.
 
 ## Stage 4 – Evaluation
 

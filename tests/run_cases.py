@@ -7,6 +7,7 @@ Usage (from the repo root):
 """
 import argparse
 import csv
+from functools import partial
 import json
 import re
 import sys
@@ -46,47 +47,56 @@ def facts_present(answer: str, key_facts) -> bool:
     return all(any(alt.lower() in low for alt in group) for group in key_facts)
 
 
+def run_baseline_turn(chain, question: str, _thread_id: str) -> dict:
+    return run_baseline(chain, question)
+
+
+def evaluate_case(name: str, runner, case: dict, delay: float) -> dict:
+    thread = f"{name}-{case['id']}-{uuid.uuid4().hex[:6]}"
+    # Setup turns are only replayed through the graph; the baseline is stateless by design.
+    if name == "graph":
+        for turn in case["setup"]:
+            runner(turn, thread)
+            time.sleep(delay)
+    out = runner(case["input"], thread)
+    time.sleep(delay)
+
+    answer = out["answer"]
+    cited = cited_sources(answer)
+    route = out["route"] if name == "graph" else observed_route(answer)
+    answered = route == "retrieve"
+    expected_retrieve = case["expected_route"] == "retrieve"
+    supported = answered and expected_retrieve and bool(cited) and set(cited) <= set(case["expected_sources"])
+    correct = expected_retrieve and route == "retrieve" and facts_present(answer, case["key_facts"]) and supported
+
+    answer_correct = correct if expected_retrieve else None
+    source_supported = supported if answered else None
+    followup_ok = (route == case["expected_route"] and correct) if case.get("followup") else None
+
+    print(f"  {name:8} {case['id']:4} expected={case['expected_route']:9} actual={route:9} cited={cited}")
+    return {
+        "case": case["id"],
+        "system": name,
+        "input": case["input"],
+        "setup": " | ".join(case["setup"]),
+        "expected_route": case["expected_route"],
+        "actual_route": route,
+        "route_ok": route == case["expected_route"],
+        "expected_sources": ",".join(case["expected_sources"]),
+        "retrieved_sources": ",".join(out["retrieved_sources"]),
+        "cited_sources": ",".join(cited),
+        "answered": answered,
+        "answer_correct": answer_correct,
+        "source_supported": source_supported,
+        "unjustified": answered and not supported,
+        "followup": bool(case.get("followup")),
+        "followup_ok": followup_ok,
+        "answer": answer.replace("\n", " "),
+    }
+
+
 def run_system(name, runner, cases, delay):
-    rows = []
-    for case in cases:
-        thread = f"{name}-{case['id']}-{uuid.uuid4().hex[:6]}"
-        # Setup turns are only replayed through the graph; the baseline is stateless by design.
-        if name == "graph":
-            for turn in case["setup"]:
-                runner(turn, thread)
-                time.sleep(delay)
-        out = runner(case["input"], thread)
-        time.sleep(delay)
-        answer = out["answer"]
-        cited = cited_sources(answer)
-        route = out["route"] if name == "graph" else observed_route(answer)
-        answered = route == "retrieve"
-        expected_retrieve = case["expected_route"] == "retrieve"
-        supported = answered and expected_retrieve and bool(cited) and set(cited) <= set(case["expected_sources"])
-        correct = expected_retrieve and route == "retrieve" and facts_present(answer, case["key_facts"]) and supported
-        rows.append(
-            {
-                "case": case["id"],
-                "system": name,
-                "input": case["input"],
-                "setup": " | ".join(case["setup"]),
-                "expected_route": case["expected_route"],
-                "actual_route": route,
-                "route_ok": route == case["expected_route"],
-                "expected_sources": ",".join(case["expected_sources"]),
-                "retrieved_sources": ",".join(out["retrieved_sources"]),
-                "cited_sources": ",".join(cited),
-                "answered": answered,
-                "answer_correct": correct if expected_retrieve else None,
-                "source_supported": supported if answered else None,
-                "unjustified": answered and not supported,
-                "followup": bool(case.get("followup")),
-                "followup_ok": (route == case["expected_route"] and correct) if case.get("followup") else None,
-                "answer": answer.replace("\n", " "),
-            }
-        )
-        print(f"  {name:8} {case['id']:4} expected={case['expected_route']:9} actual={route:9} cited={cited}")
-    return rows
+    return [evaluate_case(name, runner, case, delay) for case in cases]
 
 
 def frac(num, den):
@@ -117,54 +127,68 @@ def isolation_check(graph):
             "thread_b_answer": other["answer"], "isolated": not leaked}
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", default="run")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to sleep after each model turn")
     parser.add_argument("--fake", action="store_true", help="offline fake LLM (plumbing check only)")
     parser.add_argument("--systems", default="baseline,graph")
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def load_llm(use_fake: bool):
+    if use_fake:
+        from fakes import FakeLLM
+        return FakeLLM()
+    from config import get_llm
+    return get_llm()
+
+
+def write_results(label: str, all_rows: list, summaries: dict, isolation) -> None:
+    RESULTS.mkdir(exist_ok=True)
+    with open(RESULTS / f"comparison_{label}.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(all_rows)
+    (RESULTS / f"summary_{label}.json").write_text(
+        json.dumps({"summary": summaries, "isolation": isolation}, indent=2), encoding="utf-8"
+    )
+
+
+def print_summary_table(summaries: dict) -> None:
+    print("\n| Measure | " + " | ".join(summaries) + " |")
+    print("|---|" + "---|" * len(summaries))
+    for measure in next(iter(summaries.values())):
+        print(f"| {measure} | " + " | ".join(s[measure] for s in summaries.values()) + " |")
+
+
+def main():
+    args = parse_args()
     cases = json.loads((ROOT / "tests" / "cases.json").read_text(encoding="utf-8"))
     retriever = build_retriever()
-    if args.fake:
-        from fakes import FakeLLM
-        llm = FakeLLM()
-        args.label = f"fake-{args.label}"
-    else:
-        from config import get_llm
-        llm = get_llm()
+    llm = load_llm(args.fake)
+    label = f"fake-{args.label}" if args.fake else args.label
 
     all_rows, summaries = [], {}
     if "baseline" in args.systems:
         chain = build_baseline(llm=llm, retriever=retriever)
         print("Baseline:")
-        rows = run_system("baseline", lambda q, t: run_baseline(chain, q), cases, args.delay)
+        rows = run_system("baseline", partial(run_baseline_turn, chain), cases, args.delay)
         all_rows += rows
         summaries["baseline"] = summarise(rows)
+
     isolation = None
     if "graph" in args.systems:
         graph = build_graph(llm=llm, retriever=retriever)
         print("Graph:")
-        rows = run_system("graph", lambda q, t: ask(graph, q, t), cases, args.delay)
+        rows = run_system("graph", partial(ask, graph), cases, args.delay)
         all_rows += rows
         summaries["graph"] = summarise(rows)
         isolation = isolation_check(graph)
         print("Thread isolation:", isolation)
 
-    RESULTS.mkdir(exist_ok=True)
-    with open(RESULTS / f"comparison_{args.label}.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(all_rows)
-    (RESULTS / f"summary_{args.label}.json").write_text(
-        json.dumps({"summary": summaries, "isolation": isolation}, indent=2), encoding="utf-8"
-    )
-
-    print("\n| Measure | " + " | ".join(summaries) + " |")
-    print("|---|" + "---|" * len(summaries))
-    for measure in next(iter(summaries.values())):
-        print(f"| {measure} | " + " | ".join(s[measure] for s in summaries.values()) + " |")
+    write_results(label, all_rows, summaries, isolation)
+    print_summary_table(summaries)
 
 
 if __name__ == "__main__":

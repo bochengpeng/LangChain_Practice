@@ -13,7 +13,8 @@ BASELINE_ANSWER_PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
-# Graph version: identical, plus an explicit validation sentinel for unsupported questions.
+# Graph version: identical, plus an explicit validation sentinel for unsupported questions
+# and optional style preferences recalled by LangMem.
 GRAPH_ANSWER_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
@@ -22,7 +23,11 @@ GRAPH_ANSWER_PROMPT = ChatPromptTemplate.from_messages(
             "policy passages below. Keep the answer short. End with a line 'Source: <policy ID>' "
             "(for example 'Source: P2').\n"
             "If the passages do not contain the information needed, reply with exactly NOT_COVERED "
-            "and nothing else.\n\nPolicy passages:\n{passages}",
+            "and nothing else.\n"
+            "If remembered student preferences are listed below, you may follow formatting or style "
+            "preferences, but NEVER invent policy facts that are not in the policy passages.\n\n"
+            "Remembered student preferences:\n{user_memories}\n\n"
+            "Policy passages:\n{passages}",
         ),
         ("human", "{question}"),
     ]
@@ -52,11 +57,15 @@ CLASSIFY_PROMPT = ChatPromptTemplate.from_messages(
             "(such as the word 'library') does not make it covered; the policy must contain the answer.\n\n"
             "If there is a pending question, the latest message is probably the missing detail: combine "
             "them into one complete standalone_question. If the latest message is clearly a new, "
-            "unrelated question, ignore the pending one. Always fill standalone_question with a complete, "
-            "self-contained version of the student's question.",
+            "unrelated question, ignore the pending one. "
+            "If remembered student preferences from earlier sessions already supply a missing detail "
+            "(for example, the student usually prints on campus or from home), use that preference to "
+            "complete standalone_question and route to retrieve instead of asking again. "
+            "Always fill standalone_question with a complete, self-contained version of the student's question.",
         ),
         (
             "human",
+            "Remembered student preferences (from earlier sessions):\n{user_memories}\n\n"
             "Recent conversation:\n{history}\n\nPending unresolved question: {pending_question}\n"
             "Detail that was missing: {missing_detail}\n\nLatest message: {message}",
         ),

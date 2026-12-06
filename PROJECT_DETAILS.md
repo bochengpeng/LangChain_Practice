@@ -31,8 +31,9 @@ src/
   app.py          Streamlit web interface
   baseline.py     Fixed LangChain baseline chain
   config.py       Environment variables and Gemini model configuration
-  demo.py         Two demonstration conversations
+  demo.py         Demonstration conversations (including LangMem cross-thread demo)
   graph.py        LangGraph workflow and conversation state
+  memory.py       LangMem long-term preference memory and LangGraph Store helpers
   prompts.py      Prompts used by the baseline and graph
   retrieval.py    Policy loading and BM25 retrieval
 
@@ -190,12 +191,13 @@ The node returns:
 Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request.
 ```
 
-## 6. Conversation state and thread IDs
+## 6. Conversation state, thread IDs, and LangMem
 
 The graph state is defined by `AgentState` in `src/graph.py`:
 
 ```text
 messages
+user_memories
 current_question
 route
 missing_detail
@@ -206,9 +208,9 @@ retrieved_passages
 final_answer
 ```
 
-`MemorySaver` stores this state by `thread_id`.
+Two complementary memory layers are used:
 
-This allows a follow-up message to complete the previous question:
+1. **Short-term memory (`MemorySaver`, per `thread_id`):** stores workflow state within one conversation thread so a follow-up message completes the previous question:
 
 ```text
 Student: How do I print?
@@ -219,7 +221,12 @@ Assistant: Sign in at a campus printer with the student card, then choose the qu
 Source: P2 Printing
 ```
 
-A different thread ID does not inherit the previous conversation. This prevents one user's unresolved question from being used for another user's conversation.
+A different `thread_id` does not inherit the previous conversation. This prevents one user's unresolved question from leaking into another user's conversation.
+
+2. **Long-term memory (`LangMem` + `InMemoryStore`, per `user_id`):** implemented in `src/memory.py` using `langmem.create_memory_store_manager` with the `UserPreference` schema and namespace `("helpdesk", "{user_id}", "memories")`. When a `user_id` is supplied:
+   - `classify` loads saved preferences for that `user_id` and injects them into `CLASSIFY_PROMPT` (and `answer` receives them for response-style preferences, while never inventing policy facts).
+   - `remember` runs after `clarify`, `answer`, or `abstain` to extract or update durable, non-sensitive preferences (e.g., usual printing location or preferred answer style).
+   - A new thread for the same `user_id` recalls those preferences, while different `user_id` values and anonymous threads (`user_id=None`) stay strictly isolated.
 
 ## 7. Streamlit user interface
 

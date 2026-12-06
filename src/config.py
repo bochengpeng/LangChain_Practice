@@ -7,9 +7,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 RESULTS_DIR = ROOT / "results"
-
 load_dotenv(ROOT / ".env")
-
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
