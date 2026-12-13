@@ -167,7 +167,7 @@ def remember(state: AgentState, config: RunnableConfig, *, store: BaseStore, mem
     uid = _user_id(config)
     if not uid:
         return {}
-    recent = state["messages"][-2:]
+    recent = state["messages"][-4:]
     try:
         memory_manager.invoke({"messages": recent}, config=config)
     except Exception as exc:

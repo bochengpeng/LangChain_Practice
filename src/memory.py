@@ -16,12 +16,22 @@ from pydantic import BaseModel, Field
 MEMORY_NAMESPACE_TEMPLATE: Tuple[str, ...] = ("helpdesk", "{user_id}", "memories")
 
 MEMORY_INSTRUCTIONS = (
-    "Extract only durable, non-sensitive student helpdesk preferences or recurring context "
-    "that the student explicitly states (for example: whether they usually print on campus "
-    "or from home, whether they prefer concise bullet-point answers, or what device/OS they use).\n"
+    "Extract only durable, non-sensitive campus IT preferences or recurring context "
+    "that the user explicitly states, including the specific situation when each preference applies "
+    "(for example: role such as enrolled student/staff/remote exchange student; preferred account "
+    "verification method; how they print regular assignments vs. posters/A3 jobs; which OS/device "
+    "they use on campus WiFi vs. in dorms; which laptop loan tier/OS they prefer for same-day study "
+    "vs. AI/project loans; or preferred answer formatting style).\n"
     "Rules:\n"
-    "- Update or replace an existing preference if the student changes it.\n"
-    "- Do NOT store one-off questions, answers to a single clarifying question unless stated as "
+    "- Always set 'situation' to the specific condition (e.g. 'standard assignments', 'poster printing', "
+    "'daily campus WiFi', 'dorm smart devices', 'same-day study loan', 'AI or coding project loan') "
+    "or 'general' if the preference applies broadly.\n"
+    "- Keep separate records in the same category when they apply to DIFFERENT situations "
+    "(for example, keep both a standard-assignment printing preference and a poster printing preference).\n"
+    "- Update or replace an existing preference only when the user changes their preference for the SAME situation.\n"
+    "- Do NOT overwrite a durable preference when the user describes a one-off exception "
+    "(e.g. 'today only', 'just this once', 'normally X but right now Y').\n"
+    "- Do NOT store one-off questions, bare answers to a single clarifying question unless stated as "
     "a general habit/preference, helpdesk policy facts (P1-P4), passwords, email addresses, "
     "or any personal/sensitive data.\n"
     "- If the turn contains no durable preference, make no memory changes."
@@ -29,13 +39,29 @@ MEMORY_INSTRUCTIONS = (
 
 
 class UserPreference(BaseModel):
-    """A durable, non-sensitive student preference remembered across sessions."""
+    """A durable, non-sensitive user preference remembered across sessions."""
 
-    category: Literal["printing_location", "response_style", "device_context", "other"] = Field(
-        description="Preference category, e.g. 'printing_location' or 'response_style'."
+    category: Literal[
+        "account_role",
+        "account_verification",
+        "printing_preference",
+        "wifi_device",
+        "laptop_loan_preference",
+        "response_style",
+        "other",
+    ] = Field(
+        description="Preference category matching a campus IT domain or response style."
+    )
+    situation: str = Field(
+        default="general",
+        description=(
+            "Specific situation or condition when this preference applies, e.g. "
+            "'standard assignments', 'poster printing', 'daily campus WiFi', "
+            "'same-day study loan', 'project or exam week loan', or 'general'."
+        ),
     )
     detail: str = Field(
-        description="Short factual statement of the preference, e.g. 'Usually prints from home'."
+        description="Short factual statement of the preference in that situation."
     )
 
 
@@ -73,8 +99,11 @@ def _format_record(value: dict) -> str:
     content = value.get("content", value) if isinstance(value, dict) else value
     if isinstance(content, dict):
         category = content.get("category")
+        situation = (content.get("situation") or "").strip()
         detail = content.get("detail")
         if category and detail:
+            if situation and situation.lower() != "general":
+                return f"[{category} | when: {situation}] {detail}"
             return f"[{category}] {detail}"
         if detail:
             return str(detail)

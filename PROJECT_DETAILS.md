@@ -223,9 +223,9 @@ Source: P2 Printing
 
 A different `thread_id` does not inherit the previous conversation. This prevents one user's unresolved question from leaking into another user's conversation.
 
-2. **Long-term memory (`LangMem` + `InMemoryStore`, per `user_id`):** implemented in `src/memory.py` using `langmem.create_memory_store_manager` with the `UserPreference` schema and namespace `("helpdesk", "{user_id}", "memories")`. When a `user_id` is supplied:
-   - `classify` loads saved preferences for that `user_id` and injects them into `CLASSIFY_PROMPT` (and `answer` receives them for response-style preferences, while never inventing policy facts).
-   - `remember` runs after `clarify`, `answer`, or `abstain` to extract or update durable, non-sensitive preferences (e.g., usual printing location or preferred answer style).
+2. **Long-term memory (`LangMem` + `InMemoryStore`, per `user_id`):** implemented in `src/memory.py` using `langmem.create_memory_store_manager` with the situational `UserPreference` schema (`category`, `situation`, `detail`) and namespace `("helpdesk", "{user_id}", "memories")`. When a `user_id` is supplied:
+   - `classify` loads saved preferences for that `user_id` and injects them into `CLASSIFY_PROMPT`, applying a preference only when its situation matches the user's current request (or clarifying when multiple saved situations could apply). `answer` also receives them for context and response-style preferences while never inventing policy facts.
+   - `remember` runs after `clarify`, `answer`, or `abstain` (inspecting the last two exchanges) to extract or update durable, non-sensitive situational preferences (e.g., assignment vs. poster printing, device OS on CampusNet, preferred laptop loan tier, or answer style) without overwriting defaults on one-off overrides.
    - A new thread for the same `user_id` recalls those preferences, while different `user_id` values and anonymous threads (`user_id=None`) stay strictly isolated.
 
 ## 7. Streamlit user interface
@@ -248,6 +248,7 @@ The script relaunches itself under Streamlit when started directly.
 
 The UI provides:
 
+- A **Common questions** section with 6 clickable starter prompts (covering `P1`–`P4`, including questions that trigger human clarification and direct policy queries).
 - A chat input.
 - A choice between `LangGraph workflow` and `LangChain baseline`.
 - A generated thread ID.

@@ -17,15 +17,18 @@ STOPWORDS = set(
     "please should so that the their then there this to us was we what when where which who will "
     "with would you your".split()
 )
-# Words that appear in many questions but say nothing about the policy topic.
-GENERIC = {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
-
-
 def stem_word(word: str) -> str:
     for suffix in ("ing", "ed", "s"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
             return word[: -len(suffix)]
     return word
+
+
+# Words that appear in many questions but say nothing about the policy topic.
+GENERIC = {
+    stem_word(word)
+    for word in {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
+}
 
 
 def tokenize(text: str) -> List[str]:
@@ -73,7 +76,7 @@ class PolicyRetriever(BaseRetriever):
 
     chunks: List[Document]
     bm25: Any
-    k: int = 3
+    k: int = 4
     min_score: float = 0.5
 
     def _get_relevant_documents(
@@ -91,7 +94,7 @@ class PolicyRetriever(BaseRetriever):
         ]
 
 
-def build_retriever(k: int = 3) -> PolicyRetriever:
+def build_retriever(k: int = 4) -> PolicyRetriever:
     chunks = load_policy_chunks()
     bm25 = BM25Okapi([tokenize(c.page_content) for c in chunks])
     return PolicyRetriever(chunks=chunks, bm25=bm25, k=k)

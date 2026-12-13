@@ -1,0 +1,49 @@
+case,system,input,setup,expected_route,actual_route,route_ok,expected_sources,retrieved_sources,cited_sources,answered,answer_correct,source_supported,unjustified,followup,followup_ok,answer
+T1,baseline,How do I reset my campus password?,,clarify,retrieve,False,,"P1,P3",P1,True,,False,True,False,,Stub answer. Source: P1
+T2,baseline,I cannot access my recovery email.,,clarify,retrieve,False,,P1,P1,True,,False,True,False,,Stub answer. Source: P1
+T3,baseline,How do I print a standard A4 document on campus?,,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,False,,Stub answer. Source: P2
+T4,baseline,How do I print a standard A4 document from home?,,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,False,,Stub answer. Source: P2
+T5,baseline,How do I print?,,clarify,retrieve,False,,P2,P2,True,,False,True,False,,Stub answer. Source: P2
+T6,baseline,Standard A4.,How do I print? | On campus.,retrieve,retrieve,True,P2,"P2,P4",P2,True,False,True,False,True,False,Stub answer. Source: P2
+T7,baseline,Which WiFi network should I use?,,clarify,retrieve,False,,P3,P3,True,,False,True,False,,Stub answer. Source: P3
+T8,baseline,How long may I borrow a laptop?,,clarify,retrieve,False,,"P1,P4",P4,True,,False,True,False,,Stub answer. Source: P4
+T9,baseline,Can you book a train ticket?,,abstain,retrieve,False,,P1,P1,True,,False,True,False,,Stub answer. Source: P1
+T10,baseline,What are the library opening hours?,,abstain,retrieve,False,,"P1,P2,P4",P4,True,,False,True,False,,Stub answer. Source: P4
+T11,baseline,What should I do if my CampusNet WiFi login fails on Windows?,,retrieve,retrieve,True,P3,"P1,P3",P3,True,False,True,False,False,,Stub answer. Source: P3
+T12,baseline,Where do I request a same-day study loan laptop?,,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,False,,Stub answer. Source: P4
+T13,baseline,I can't log in.,,clarify,retrieve,False,,,,True,,False,True,False,,NOT_COVERED
+T14,baseline,Can I get a refund on my tuition fees?,,abstain,retrieve,False,,,,True,,False,True,False,,NOT_COVERED
+T15,baseline,To CampusNet WiFi on Windows.,I can't log in.,retrieve,retrieve,True,P3,P3,P3,True,False,True,False,True,False,Stub answer. Source: P3
+T16,baseline,I cannot access my recovery email or CampusAuth and I am on campus.,"As an enrolled student, how do I reset my campus password?",retrieve,retrieve,True,P1,P1,P1,True,False,True,False,True,False,Stub answer. Source: P1
+T17,baseline,How do I print on campus?,,clarify,retrieve,False,,P2,P2,True,,False,True,False,,Stub answer. Source: P2
+T18,baseline,How do I print a large-format A3 poster?,,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,False,,Stub answer. Source: P2
+T19,baseline,How do I connect to CampusNet?,,clarify,retrieve,False,,P3,P3,True,,False,True,False,,Stub answer. Source: P3
+T20,baseline,On macOS.,How do I connect to CampusNet?,retrieve,retrieve,True,P3,"P3,P4",P3,True,False,True,False,True,False,Stub answer. Source: P3
+T21,baseline,How do I connect a game console in the student dormitory?,,retrieve,retrieve,True,P3,P3,P3,True,False,True,False,False,,Stub answer. Source: P3
+T22,baseline,For a 7-day coursework project.,How do I borrow a laptop?,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,True,False,Stub answer. Source: P4
+T23,baseline,Can I get a Linux GPU workstation laptop for an AI project?,,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,False,,Stub answer. Source: P4
+T24,baseline,I am a guest researcher and need to reset my password.,,retrieve,retrieve,True,P1,"P1,P3",P1,True,False,True,False,False,,Stub answer. Source: P1
+T1,graph,How do I reset my campus password?,,clarify,clarify,True,,,,False,,,False,False,,"Is this password reset for an enrolled student, staff/faculty, or guest/visiting account?"
+T2,graph,I cannot access my recovery email.,,clarify,clarify,True,,,,False,,,False,False,,Are you trying to reset your password or update your recovery email?
+T3,graph,How do I print a standard A4 document on campus?,,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,False,,Stub answer. Source: P2
+T4,graph,How do I print a standard A4 document from home?,,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,False,,Stub answer. Source: P2
+T5,graph,How do I print?,,clarify,clarify,True,,,,False,,,False,False,,"Are you printing on campus or from home, and is it a standard A4 document or an A3/poster?"
+T6,graph,Standard A4.,How do I print? | On campus.,retrieve,retrieve,True,P2,P2,P2,True,False,True,False,True,False,Stub answer. Source: P2
+T7,graph,Which WiFi network should I use?,,clarify,clarify,True,,,,False,,,False,False,,"Are you an enrolled student or staff member, an external visitor, or a visiting academic?"
+T8,graph,How long may I borrow a laptop?,,clarify,clarify,True,,,,False,,,False,False,,"Which laptop loan do you need: a same-day 1-day study loan, a 7-day project/exam-week loan, or a 3-day GPU workstation?"
+T9,graph,Can you book a train ticket?,,abstain,abstain,True,,,,False,,,False,False,,"Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request."
+T10,graph,What are the library opening hours?,,abstain,abstain,True,,,,False,,,False,False,,"Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request."
+T11,graph,What should I do if my CampusNet WiFi login fails on Windows?,,retrieve,retrieve,True,P3,"P1,P3",P3,True,False,True,False,False,,Stub answer. Source: P3
+T12,graph,Where do I request a same-day study loan laptop?,,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,False,,Stub answer. Source: P4
+T13,graph,I can't log in.,,clarify,clarify,True,,,,False,,,False,False,,Are you having trouble logging in to your campus account or CampusNet WiFi?
+T14,graph,Can I get a refund on my tuition fees?,,abstain,abstain,True,,,,False,,,False,False,,"Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request."
+T15,graph,To CampusNet WiFi on Windows.,I can't log in.,retrieve,retrieve,True,P3,P3,P3,True,False,True,False,True,False,Stub answer. Source: P3
+T16,graph,I cannot access my recovery email or CampusAuth and I am on campus.,"As an enrolled student, how do I reset my campus password?",retrieve,retrieve,True,P1,P1,P1,True,False,True,False,True,False,Stub answer. Source: P1
+T17,graph,How do I print on campus?,,clarify,clarify,True,,,,False,,,False,False,,Are you printing a standard A4 document or a large-format A3/poster?
+T18,graph,How do I print a large-format A3 poster?,,retrieve,retrieve,True,P2,"P2,P4",P2,True,False,True,False,False,,Stub answer. Source: P2
+T19,graph,How do I connect to CampusNet?,,clarify,clarify,True,,,,False,,,False,False,,"Which device or operating system are you using (Windows, macOS/iOS, Android, Linux/Chromebook, or a dorm smart device)?"
+T20,graph,On macOS.,How do I connect to CampusNet?,retrieve,retrieve,True,P3,P3,P3,True,False,True,False,True,False,Stub answer. Source: P3
+T21,graph,How do I connect a game console in the student dormitory?,,retrieve,retrieve,True,P3,P3,P3,True,False,True,False,False,,Stub answer. Source: P3
+T22,graph,For a 7-day coursework project.,How do I borrow a laptop?,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,True,False,Stub answer. Source: P4
+T23,graph,Can I get a Linux GPU workstation laptop for an AI project?,,retrieve,retrieve,True,P4,P4,P4,True,False,True,False,False,,Stub answer. Source: P4
+T24,graph,I am a guest researcher and need to reset my password.,,retrieve,retrieve,True,P1,"P1,P3",P1,True,False,True,False,False,,Stub answer. Source: P1

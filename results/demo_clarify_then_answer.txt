@@ -1,0 +1,9 @@
+# demo_clarify_then_answer (thread demo_clarify_then_answer-2bcf0f)
+Student: How do I print?
+[route=clarify sources=[]]
+Assistant: Are you printing on campus or from home?
+Student: On campus.
+[route=retrieve sources=['P2']]
+Assistant: Sign in at a campus printer with the student card, then choose the queued job.
+
+Source: P2

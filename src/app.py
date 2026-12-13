@@ -7,6 +7,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
+from typing import Optional
 
 import streamlit as st
 from streamlit.runtime.scriptrunner import get_script_run_ctx
@@ -56,9 +57,34 @@ def load_systems():
     return build_graph(llm=llm, retriever=retriever), build_baseline(llm=llm, retriever=retriever)
 
 
+COMMON_QUESTIONS = (
+    "How do I reset my campus password?",
+    "How do I print?",
+    "How do I connect to CampusNet?",
+    "How long may I borrow a laptop?",
+    "How do I print a large-format A3 poster?",
+    "How do I connect a game console in the student dormitory?",
+)
+
+
 def new_conversation() -> None:
     st.session_state.thread_id = f"ui-{uuid.uuid4().hex[:8]}"
     st.session_state.history = []
+
+
+def render_common_questions() -> Optional[str]:
+    st.markdown("**Common questions**")
+    st.caption("Pick a question to send it right away. Some will ask you to clarify a few details first.")
+    selected: Optional[str] = None
+    columns = st.columns(2)
+    for index, question in enumerate(COMMON_QUESTIONS):
+        if columns[index % 2].button(
+            question,
+            key=f"common_q_{index}",
+            use_container_width=True,
+        ):
+            selected = question
+    return selected
 
 
 def render_sidebar(graph) -> str:
@@ -72,7 +98,7 @@ def render_sidebar(graph) -> str:
         st.write(f"**Thread ID:** `{st.session_state.thread_id}`")
         if mode == "LangChain baseline":
             st.info("The baseline always retrieves and answers, and has no memory between turns.")
-        st.button("New conversation", on_click=new_conversation)
+        st.button("New conversation", key="new_conversation", on_click=new_conversation)
         if mode == "LangGraph workflow":
             uid = st.session_state.user_id.strip()
             memories = load_user_memories(graph.store, uid)
@@ -88,8 +114,10 @@ def render_sidebar(graph) -> str:
             else:
                 st.caption("None saved yet for this User ID.")
         st.markdown(
-            "**Try:** `How do I print?` then `On campus.` · "
-            "`I usually print from home. How do I print?` → **New conversation** → `How do I print?`"
+            "**Try:** `How do I print?` → `On campus.` → `Standard A4.` · "
+            "`How do I borrow a laptop?` · `How do I connect to CampusNet?` · "
+            "`For assignments I usually print A4 from home, and for posters I use the Media Lab.` → "
+            "**New conversation** → `How do I print my assignment?`"
         )
     return mode
 
@@ -144,9 +172,11 @@ def main() -> None:
         st.stop()
 
     mode = render_sidebar(graph)
+    selected_question = render_common_questions()
     render_history()
 
-    prompt = st.chat_input("Ask the helpdesk...")
+    typed_prompt = st.chat_input("Ask the helpdesk...")
+    prompt = typed_prompt or selected_question
     if prompt:
         handle_prompt(graph, baseline, mode, prompt)
 

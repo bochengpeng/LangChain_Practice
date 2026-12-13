@@ -127,6 +127,34 @@ def isolation_check(graph):
             "thread_b_answer": other["answer"], "isolated": not leaked}
 
 
+def situational_langmem_check(graph, delay: float = 0.0):
+    """Verify situational LangMem recall across threads and isolation from other users."""
+    suffix = uuid.uuid4().hex[:6]
+    alice = f"eval-alice-{suffix}"
+    bob = f"eval-bob-{suffix}"
+
+    ask(
+        graph,
+        "For standard assignments I usually print A4 from home, and for posters I always use the Media Lab. "
+        "How do I print my assignment?",
+        f"mem-a1-{suffix}",
+        user_id=alice,
+    )
+    time.sleep(delay)
+    recalled_assignment = ask(graph, "How do I print my assignment?", f"mem-a2-{suffix}", user_id=alice)
+    time.sleep(delay)
+    ambiguous_alice = ask(graph, "How do I print?", f"mem-a3-{suffix}", user_id=alice)
+    time.sleep(delay)
+    isolated_bob = ask(graph, "How do I print my assignment?", f"mem-b1-{suffix}", user_id=bob)
+    time.sleep(delay)
+
+    return {
+        "assignment_recalled": recalled_assignment["route"] == "retrieve" and "P2" in recalled_assignment["retrieved_sources"],
+        "ambiguous_still_clarifies": ambiguous_alice["route"] == "clarify",
+        "other_user_isolated": isolated_bob["route"] == "clarify" and not isolated_bob["user_memories"],
+    }
+
+
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", default="run")
@@ -144,14 +172,15 @@ def load_llm(use_fake: bool):
     return get_llm()
 
 
-def write_results(label: str, all_rows: list, summaries: dict, isolation) -> None:
+def write_results(label: str, all_rows: list, summaries: dict, isolation, langmem_check=None) -> None:
     RESULTS.mkdir(exist_ok=True)
     with open(RESULTS / f"comparison_{label}.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()))
         writer.writeheader()
         writer.writerows(all_rows)
     (RESULTS / f"summary_{label}.json").write_text(
-        json.dumps({"summary": summaries, "isolation": isolation}, indent=2), encoding="utf-8"
+        json.dumps({"summary": summaries, "isolation": isolation, "langmem": langmem_check}, indent=2),
+        encoding="utf-8",
     )
 
 
@@ -178,6 +207,7 @@ def main():
         summaries["baseline"] = summarise(rows)
 
     isolation = None
+    langmem_check = None
     if "graph" in args.systems:
         graph = build_graph(llm=llm, retriever=retriever)
         print("Graph:")
@@ -185,9 +215,11 @@ def main():
         all_rows += rows
         summaries["graph"] = summarise(rows)
         isolation = isolation_check(graph)
+        langmem_check = situational_langmem_check(graph, delay=args.delay)
         print("Thread isolation:", isolation)
+        print("Situational LangMem:", langmem_check)
 
-    write_results(label, all_rows, summaries, isolation)
+    write_results(label, all_rows, summaries, isolation, langmem_check)
     print_summary_table(summaries)
 
 

@@ -1,0 +1,29 @@
+{
+  "summary": {
+    "baseline": {
+      "Route accuracy": "13/24",
+      "Answer correctness": "0/13",
+      "Source support": "13/24",
+      "Unjustified answers": "11",
+      "Follow-up success": "0/5"
+    },
+    "graph": {
+      "Route accuracy": "24/24",
+      "Answer correctness": "0/13",
+      "Source support": "13/13",
+      "Unjustified answers": "0",
+      "Follow-up success": "0/5"
+    }
+  },
+  "isolation": {
+    "thread_a_route": "clarify",
+    "thread_b_route": "abstain",
+    "thread_b_answer": "Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request.",
+    "isolated": true
+  },
+  "langmem": {
+    "assignment_recalled": true,
+    "ambiguous_still_clarifies": true,
+    "other_user_isolated": true
+  }
+}

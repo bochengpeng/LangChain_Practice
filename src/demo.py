@@ -15,7 +15,7 @@ from graph import ask, build_graph
 from retrieval import build_retriever
 
 DEMOS = {
-    "demo_clarify_then_answer": ["How do I print?", "On campus."],
+    "demo_clarify_then_answer": ["How do I print?", "On campus.", "Standard A4."],
     "demo_abstain": ["Can you book a train ticket?"],
 }
 
@@ -42,11 +42,17 @@ def run_demo_conversation(graph, name: str, turns) -> str:
 
 
 def run_langmem_demo(graph) -> str:
-    """Demonstrate LangMem cross-thread preference recall and per-user isolation."""
+    """Demonstrate situational LangMem cross-thread preference recall and per-user isolation."""
     suffix = uuid.uuid4().hex[:6]
     steps = [
-        ("alice", f"alice-thread-1-{suffix}", "I usually print from home. How do I print?"),
-        ("alice", f"alice-thread-2-{suffix}", "How do I print?"),
+        (
+            "alice",
+            f"alice-thread-1-{suffix}",
+            "For standard assignments I usually print A4 from home, and for posters I always use the Media Lab. How do I print my assignment?",
+        ),
+        ("alice", f"alice-thread-2-{suffix}", "How do I print my assignment?"),
+        ("alice", f"alice-thread-3-{suffix}", "How do I print a poster?"),
+        ("alice", f"alice-thread-4-{suffix}", "How do I print?"),
         ("bob", f"bob-thread-1-{suffix}", "How do I print?"),
     ]
     lines = ["# demo_langmem_cross_thread"]

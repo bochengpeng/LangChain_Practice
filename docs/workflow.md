@@ -14,14 +14,14 @@ flowchart TD
         st["messages · user_memories · current_question · route<br/>missing_detail · pending_question · retrieved_sources · final_answer"]
     end
 
-    C["classify<br/>LangChain: ChatPromptTemplate + LLM.with_structured_output(Classification)<br/>merges reply with pending_question and remembered preferences"]
-    C -- "route = clarify<br/>(missing required detail)" --> CL["clarify<br/>stores pending_question + missing_detail<br/>asks one question"]
-    C -- "route = retrieve<br/>(clear + covered)" --> R["retrieve<br/>LangChain: PolicyRetriever (BM25 over P1-P4 chunks,<br/>source ID in metadata)"]
+    C["classify<br/>LangChain: ChatPromptTemplate + LLM.with_structured_output(Classification)<br/>merges reply with pending_question and matches situational preferences"]
+    C -- "route = clarify<br/>(missing detail or ambiguous situation)" --> CL["clarify<br/>stores pending_question + missing_detail<br/>asks focused clarifying question"]
+    C -- "route = retrieve<br/>(clear + covered)" --> R["retrieve<br/>LangChain: PolicyRetriever (BM25 over P1-P4 chunks, k=4,<br/>source ID in metadata)"]
     C -- "route = abstain<br/>(not in P1-P4)" --> AB["abstain<br/>fixed 'not covered' message"]
     R -- "passages found" --> A["answer<br/>LangChain: ChatPromptTemplate + LLM + StrOutputParser<br/>validates a 'Source: Pn' line"]
     R -- "empty / irrelevant" --> AB
     A -- "NOT_COVERED or no citation" --> AB
-    CL --> RM["remember<br/>LangMem: create_memory_store_manager<br/>extracts/updates UserPreference if user_id is set"]
+    CL --> RM["remember<br/>LangMem: create_memory_store_manager<br/>extracts/updates situational UserPreference if user_id is set"]
     A --> RM
     AB --> RM
     RM -. "save / update" .-> ST

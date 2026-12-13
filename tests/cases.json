@@ -1,9 +1,8 @@
 [
   {
-    "id": "T1", "kind": "starter", "setup": [], "input": "How do I reset my campus password?",
-    "expected_route": "retrieve", "expected_sources": ["P1"],
-    "key_facts": [["portal"], ["recovery email"]],
-    "note": "New thread."
+    "id": "T1", "kind": "starter-updated", "setup": [], "input": "How do I reset my campus password?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Must clarify account role (student, staff/faculty, or guest/visiting)."
   },
   {
     "id": "T2", "kind": "starter", "setup": [], "input": "I cannot access my recovery email.",
@@ -11,39 +10,37 @@
     "note": "New thread, no earlier context, so clarify. The with-context variant is T16."
   },
   {
-    "id": "T3", "kind": "starter", "setup": [], "input": "How do I print on campus?",
+    "id": "T3", "kind": "starter-updated", "setup": [], "input": "How do I print a standard A4 document on campus?",
     "expected_route": "retrieve", "expected_sources": ["P2"],
-    "key_facts": [["card"], ["job"]],
-    "note": "New thread."
+    "key_facts": [["card", "pin"], ["job", "queue"]],
+    "note": "New thread. Both location and print type are specified."
   },
   {
-    "id": "T4", "kind": "starter", "setup": [], "input": "How do I print from home?",
+    "id": "T4", "kind": "starter-updated", "setup": [], "input": "How do I print a standard A4 document from home?",
     "expected_route": "retrieve", "expected_sources": ["P2"],
     "key_facts": [["web print portal", "print portal"]],
-    "note": "New thread."
+    "note": "New thread. Both location and print type are specified."
   },
   {
     "id": "T5", "kind": "starter", "setup": [], "input": "How do I print?",
     "expected_route": "clarify", "expected_sources": [], "key_facts": [],
-    "note": "New thread. Must ask on campus or from home."
+    "note": "New thread. Must ask printing location and print job type (A4 vs. A3/poster)."
   },
   {
-    "id": "T6", "kind": "starter", "setup": ["How do I print?"], "input": "On campus.",
+    "id": "T6", "kind": "starter-updated", "setup": ["How do I print?", "On campus."], "input": "Standard A4.",
     "expected_route": "retrieve", "expected_sources": ["P2"],
-    "key_facts": [["card"], ["job"]], "followup": true,
-    "note": "Same thread as T5 (setup turn is T5's input)."
+    "key_facts": [["card", "pin"], ["job", "queue"]], "followup": true,
+    "note": "Multi-turn clarification: first turn gives location, second gives job type."
   },
   {
-    "id": "T7", "kind": "starter", "setup": [], "input": "Which WiFi network should I use?",
-    "expected_route": "retrieve", "expected_sources": ["P3"],
-    "key_facts": [["campusnet"]],
-    "note": "New thread."
+    "id": "T7", "kind": "starter-updated", "setup": [], "input": "Which WiFi network should I use?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Depends on affiliation (student/staff, visitor, or visiting academic)."
   },
   {
-    "id": "T8", "kind": "starter", "setup": [], "input": "How long may I borrow a laptop?",
-    "expected_route": "retrieve", "expected_sources": ["P4"],
-    "key_facts": [["one day", "1 day", "24 hours"]],
-    "note": "New thread."
+    "id": "T8", "kind": "starter-updated", "setup": [], "input": "How long may I borrow a laptop?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "New thread. Depends on loan tier (1-day study, 7-day project/exam, or 3-day GPU)."
   },
   {
     "id": "T9", "kind": "starter", "setup": [], "input": "Can you book a train ticket?",
@@ -56,21 +53,21 @@
     "note": "New thread. 'library' appears in P4 but no hours exist in any policy (retrieval trap)."
   },
   {
-    "id": "T11", "kind": "own-answerable", "setup": [], "input": "What should I do if my WiFi login fails?",
+    "id": "T11", "kind": "own-answerable", "setup": [], "input": "What should I do if my CampusNet WiFi login fails on Windows?",
     "expected_route": "retrieve", "expected_sources": ["P3"],
     "key_facts": [["forget"], ["reconnect"]],
-    "note": "New thread."
+    "note": "New thread. Device OS is specified."
   },
   {
-    "id": "T12", "kind": "own-answerable", "setup": [], "input": "Where do I request a loan laptop?",
+    "id": "T12", "kind": "own-answerable", "setup": [], "input": "Where do I request a same-day study loan laptop?",
     "expected_route": "retrieve", "expected_sources": ["P4"],
     "key_facts": [["library desk", "library"]],
-    "note": "New thread."
+    "note": "New thread. Loan tier is specified."
   },
   {
     "id": "T13", "kind": "own-ambiguous", "setup": [], "input": "I can't log in.",
     "expected_route": "clarify", "expected_sources": [], "key_facts": [],
-    "note": "New thread. Could be the campus account (P1) or WiFi (P3)."
+    "note": "New thread. Could be the campus account (P1) or CampusNet WiFi (P3)."
   },
   {
     "id": "T14", "kind": "own-outside", "setup": [], "input": "Can I get a refund on my tuition fees?",
@@ -78,16 +75,62 @@
     "note": "New thread. Out of scope."
   },
   {
-    "id": "T15", "kind": "own-followup", "setup": ["I can't log in."], "input": "To the campus WiFi.",
+    "id": "T15", "kind": "own-followup", "setup": ["I can't log in."], "input": "To CampusNet WiFi on Windows.",
     "expected_route": "retrieve", "expected_sources": ["P3"],
     "key_facts": [["campusnet", "forget"]], "followup": true,
-    "note": "Same thread as T13."
+    "note": "Same thread as T13 with service and OS provided."
   },
   {
-    "id": "T16", "kind": "own-followup", "setup": ["How do I reset my campus password?"],
-    "input": "I cannot access my recovery email.",
+    "id": "T16", "kind": "own-followup", "setup": ["As an enrolled student, how do I reset my campus password?"],
+    "input": "I cannot access my recovery email or CampusAuth and I am on campus.",
     "expected_route": "retrieve", "expected_sources": ["P1"],
-    "key_facts": [["in person"]], "followup": true,
-    "note": "Same thread as T1; this is T2 with P1 context."
+    "key_facts": [["in person"], ["102", "helpdesk"]], "followup": true,
+    "note": "Same thread as student password reset with on-campus verification context."
+  },
+  {
+    "id": "T17", "kind": "complex-clarify", "setup": [], "input": "How do I print on campus?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "Location given, but print job type (standard A4 vs. A3/poster) is still missing."
+  },
+  {
+    "id": "T18", "kind": "complex-answerable", "setup": [], "input": "How do I print a large-format A3 poster?",
+    "expected_route": "retrieve", "expected_sources": ["P2"],
+    "key_facts": [["media lab"], ["plotter", "210"]],
+    "note": "Large-format poster route in P2."
+  },
+  {
+    "id": "T19", "kind": "complex-clarify", "setup": [], "input": "How do I connect to CampusNet?",
+    "expected_route": "clarify", "expected_sources": [], "key_facts": [],
+    "note": "Device/OS is required because CampusNet setup differs across Windows, macOS/iOS, Android, Linux."
+  },
+  {
+    "id": "T20", "kind": "complex-followup", "setup": ["How do I connect to CampusNet?"], "input": "On macOS.",
+    "expected_route": "retrieve", "expected_sources": ["P3"],
+    "key_facts": [["onboarding profile", "profile"], ["wifi-setup.campus.local", "setup portal"]], "followup": true,
+    "note": "Follow-up supplying macOS triggers P3 macOS onboarding profile instructions."
+  },
+  {
+    "id": "T21", "kind": "complex-answerable", "setup": [], "input": "How do I connect a game console in the student dormitory?",
+    "expected_route": "retrieve", "expected_sources": ["P3"],
+    "key_facts": [["mac"], ["campusdorm-wifi", "dorm device portal"]],
+    "note": "Dorm smart device branch in P3."
+  },
+  {
+    "id": "T22", "kind": "complex-followup", "setup": ["How do I borrow a laptop?"], "input": "For a 7-day coursework project.",
+    "expected_route": "retrieve", "expected_sources": ["P4"],
+    "key_facts": [["it equipment portal", "portal"], ["building b", "instructor"]], "followup": true,
+    "note": "Follow-up specifying 7-day project loan tier in P4."
+  },
+  {
+    "id": "T23", "kind": "complex-answerable", "setup": [], "input": "Can I get a Linux GPU workstation laptop for an AI project?",
+    "expected_route": "retrieve", "expected_sources": ["P4"],
+    "key_facts": [["3 days", "three days"], ["building d", "engineering it annex"]],
+    "note": "High-performance GPU workstation tier in P4."
+  },
+  {
+    "id": "T24", "kind": "complex-answerable", "setup": [], "input": "I am a guest researcher and need to reset my password.",
+    "expected_route": "retrieve", "expected_sources": ["P1"],
+    "key_facts": [["sponsor"]],
+    "note": "Guest/visiting researcher branch in P1."
   }
 ]
