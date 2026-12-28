@@ -64,6 +64,46 @@ COMMON_QUESTIONS = (
     "How long may I borrow a laptop?",
     "How do I print a large-format A3 poster?",
     "How do I connect a game console in the student dormitory?",
+    "I can't log in.",
+    "Which WiFi network should I use?",
+    "I lost my MFA phone. How do I get back into my account?",
+    "Can I renew my loan laptop?",
+)
+
+ALL_POTENTIAL_QUESTIONS = (
+    # P1 - Account access
+    "How do I reset my campus password?",
+    "As an enrolled student, how do I reset my campus password?",
+    "I am a guest researcher and need to reset my password.",
+    "I am a staff member and cannot access my recovery email or CampusAuth.",
+    "My account is locked after failed login attempts. How do I unlock it?",
+    "I lost my MFA phone. How do I get back into my account?",
+    "I cannot access my recovery email.",
+    # P2 - Printing
+    "How do I print?",
+    "How do I print on campus?",
+    "How do I print a standard A4 document on campus?",
+    "How do I print a standard A4 document from home?",
+    "How do I print a large-format A3 poster?",
+    "How far in advance do I need to submit a poster for printing?",
+    "What is my student printing quota and how is color billed?",
+    # P3 - WiFi
+    "I can't log in.",
+    "Which WiFi network should I use?",
+    "How do I connect to CampusNet?",
+    "How do I connect to CampusNet on macOS?",
+    "How do I connect to CampusNet on Linux or Chromebook?",
+    "What should I do if my CampusNet WiFi login fails on Windows?",
+    "How do I connect a game console in the student dormitory?",
+    # P4 - Laptop loans
+    "How long may I borrow a laptop?",
+    "Where do I request a same-day study loan laptop?",
+    "How do I reserve a 7-day extended project or exam-week laptop loan?",
+    "Can I get a Linux GPU workstation laptop for an AI project?",
+    "Can I renew my loan laptop?",
+    # Out-of-scope / abstain examples
+    "What are the library opening hours?",
+    "Can you book a train ticket?",
 )
 
 
@@ -74,7 +114,7 @@ def new_conversation() -> None:
 
 def render_common_questions() -> Optional[str]:
     st.markdown("**Common questions**")
-    st.caption("Pick a question to send it right away. Some will ask you to clarify a few details first.")
+    st.caption("Pick a quick question or search the full list below. Some questions will ask you to clarify a few details first.")
     selected: Optional[str] = None
     columns = st.columns(2)
     for index, question in enumerate(COMMON_QUESTIONS):
@@ -84,6 +124,26 @@ def render_common_questions() -> Optional[str]:
             use_container_width=True,
         ):
             selected = question
+
+    if st.session_state.pop("clear_question_search", False):
+        st.session_state["question_search_select"] = None
+
+    search_col, button_col = st.columns([5, 1], vertical_alignment="bottom")
+    chosen = search_col.selectbox(
+        "Search all potential questions",
+        options=ALL_POTENTIAL_QUESTIONS,
+        index=None,
+        placeholder="Type to search all potential IT questions...",
+        key="question_search_select",
+    )
+    if button_col.button(
+        "Ask",
+        key="ask_selected_question",
+        use_container_width=True,
+        disabled=chosen is None,
+    ):
+        selected = chosen
+        st.session_state["clear_question_search"] = True
     return selected
 
 
@@ -113,12 +173,6 @@ def render_sidebar(graph) -> str:
                     st.rerun()
             else:
                 st.caption("None saved yet for this User ID.")
-        st.markdown(
-            "**Try:** `How do I print?` → `On campus.` → `Standard A4.` · "
-            "`How do I borrow a laptop?` · `How do I connect to CampusNet?` · "
-            "`For assignments I usually print A4 from home, and for posters I use the Media Lab.` → "
-            "**New conversation** → `How do I print my assignment?`"
-        )
     return mode
 
 

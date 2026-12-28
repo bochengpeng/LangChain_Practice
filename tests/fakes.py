@@ -74,6 +74,8 @@ def _is_one_off_override(text: str) -> bool:
 
 
 def _classify_printing(combined: str, memories: List[Dict[str, str]]) -> Classification:
+    if _has_any(combined, ("quota", "billing", "billed", "credit")):
+        return Classification(route="retrieve", standalone_question=combined)
     print_prefs = _memories_for_category(memories, "printing_preference")
     is_poster = _has_any(combined, ("poster", "a3", "large-format", "large format", "diagram", "plotter"))
     is_standard = _has_any(combined, ("a4", "standard", "black and white", "black-and-white", "b&w", "color"))
