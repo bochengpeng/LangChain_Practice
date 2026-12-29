@@ -249,7 +249,7 @@ The script relaunches itself under Streamlit when started directly.
 
 The UI provides:
 
-- A **Common questions** section with 10 clickable quick-pick buttons and a searchable dropdown of 28 potential questions (covering `P1`–`P4` clarification branches, direct policy queries, and out-of-scope examples).
+- A **Common questions** section with 11 clickable quick-pick buttons and a searchable dropdown of 29 potential questions (covering `P1`–`P4` clarification branches, direct policy queries, and out-of-scope examples).
 - A chat input.
 - A choice between `LangGraph workflow` and `LangChain baseline`.
 - A generated thread ID.

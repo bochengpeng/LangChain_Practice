@@ -144,7 +144,7 @@ Two built-in safety rules keep long-term memory reliable:
 
 | Mode | Command | What you get |
 | --- | --- | --- |
-| **Web app (Streamlit)** | `streamlit run src/app.py` | Chat UI with LangGraph vs. Baseline toggle, User ID, saved preferences viewer + clear button, **10 quick-pick buttons**, and a **searchable dropdown of 28 common questions** with an **Ask** button |
+| **Web app (Streamlit)** | `streamlit run src/app.py` | Chat UI with LangGraph vs. Baseline toggle, User ID, saved preferences viewer + clear button, **11 quick-pick buttons**, and a **searchable dropdown of 29 common questions** with an **Ask** button |
 | **Terminal chat** | `python src/graph.py --user alice` | Interactive text chat (`/new` starts a new thread with the same user) |
 | **Scripted demos** | `python src/demo.py` | Runs multi-turn clarification, abstention, and cross-thread memory demos |
 | **Offline unit tests** | `python -m pytest tests -v` | Runs 24 fast offline checks using a practice dummy AI (`tests/fakes.py`)—no API key needed |

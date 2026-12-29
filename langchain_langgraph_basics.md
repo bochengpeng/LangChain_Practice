@@ -2,7 +2,7 @@
 
 A plain-language study guide to the five DeepLearning.AI courses on LangChain, LangGraph, and LangMem. Use the **big-picture analogies** to remember what each tool is for, and trace the **short examples** to see how data moves step by step.
 
-Updated 7 December 2026. Based on your course notes, lesson screenshots, public course outlines, and official documentation. All code examples are small, simplified learning examples rather than full course notebooks.
+Updated 29 December 2026. Based on your course notes, lesson screenshots, public course outlines, official documentation, and real lessons from building the Campus IT Helpdesk project. All code examples are small, simplified learning examples rather than full course notebooks.
 
 ## Contents
 
@@ -222,7 +222,7 @@ print(response.content)
 - `model` is a Python wrapper that talks to the AI service.
 - `.invoke(...)` sends one request and waits for the reply.
 - `response` is usually an `AIMessage` object, and `response.content` holds the actual reply.
-- `temperature=0` asks the model to be as steady and predictable as possible (less random wording), though it still doesn't guarantee a right answer. [D2]
+- `temperature=0` asks the model to be as steady and predictable as possible (less random wording), though it still doesn't guarantee a right answer. Some models (such as `gemini-3.5-flash-lite`) use fixed built-in settings and print a harmless warning that `temperature` was ignored—that is not an error, it just means answers can vary slightly between runs. [D2]
 
 ### Prompt templates and message roles
 
@@ -480,6 +480,7 @@ print(chunks[0].page_content)
 
 - `chunk_size=300` keeps each chunk around 300 characters long.
 - `chunk_overlap=40` repeats a small bit of text at the boundary between neighbouring chunks so a sentence doesn't get awkwardly cut in half. [D11]
+- **Tip for Markdown files:** If your documents already have clean headings (`##`), `MarkdownHeaderTextSplitter` splits by whole sections instead of slicing mid-sentence, keeping each policy topic neat and complete.
 
 ### Keyword search (BM25) vs. Meaning search (Embeddings)
 
@@ -506,7 +507,8 @@ matched_documents = retriever.invoke("library closing time")
 ```
 
 - `k = 2` means *"give me up to 2 top chunks."*
-- **Big gotcha:** Most retrievers will still hand back their "best guess" chunks even when *nothing* truly matches! Always check relevance (or let the AI say `"NOT_COVERED"`). [D12]
+- **Big gotcha #1:** Most retrievers will still hand back their "best guess" chunks even when *nothing* truly matches! Always check relevance (or let the AI say `"NOT_COVERED"`).
+- **Big gotcha #2:** If you clean up words with a stemmer (for example turning `"campus"` into `"campu"`), apply that **same** stemmer to any ignored generic-word list too—otherwise `"campus"` won't match `"campu"` and won't get filtered out. [D12]
 
 A vector store turns into a retriever the same way: `vectorstore.as_retriever(search_kwargs={"k": 3})`. Note that the **chat model** (writes answers) and the **embedding model** (turns text into search numbers) are two separate jobs. [D14]
 
@@ -688,6 +690,8 @@ print(second["answer"])
 
 - **Same `thread_id`** = continues the same conversation.
 - **Different `thread_id`** = brand-new, isolated conversation (no leaking between users!).
+- **Multi-turn clarification:** If a question is missing two details (like printing location *and* paper size), a `clarify` node can store the unfinished question in `pending_question`, merge the user's partial reply on turn 2, and ask only for the remaining detail until everything is clear.
+- **Always load memory first + add a Python safety check:** Put a dedicated `load_memories` node at the very start of your graph (`START -> load_memories -> classify`) so user preferences are always loaded before any decision runs. Pairing the AI router with a small Python guard ensures a clear saved default isn't accidentally ignored by the model.
 - `InMemorySaver` lives only in RAM—when you stop Python, it resets. For real apps, swap in a database checkpointer (like SQLite or Postgres). [D15]
 
 ### Human-in-the-loop (`interrupt` & `Command`)
@@ -821,6 +825,17 @@ memory_tools = [
 
 *(Creating the tools alone doesn't save anything—you must attach them to an agent/graph that has a Store configured.)* [D10, D20]
 
+### Real-world LangMem tips and common traps
+
+Building a real assistant teaches four practical rules that save hours of debugging:
+
+| Practical rule | Plain-language reason |
+|---|---|
+| **Tag *when* a preference applies (default to `general`)** | Save a `situation` field alongside each preference. Use `general` for broad habits (*"I usually print A4 from home"*), and only set a narrower situation when the user explicitly names one (*"for posters I use the Media Lab"*). If two saved situations conflict and the user just asks *"How do I print?"*, ask which one they mean! |
+| **Turn off automatic deletes (`enable_deletes=False`)** | Lightweight models can accidentally delete saved preferences during ordinary chats that don't mention them. With `enable_deletes=False`, LangMem can still **add** new preferences and **update** old ones in place, while a manual **Clear user memories** button handles deletion safely. |
+| **Ignore one-time exceptions** | If a user says *"Normally I print from home, but today only I'm on campus,"* follow *"on campus"* for this turn without overwriting their saved home default. |
+| **Save to disk for live apps, keep tests in RAM** | `InMemoryStore` forgets everything when you restart Streamlit or the terminal. Backing it with a simple local JSON file (or database) keeps memories alive across restarts, while automated tests still use a fresh in-RAM store so tests stay clean and isolated. |
+
 ### Two ways to organize memories: Profile vs. Collection
 
 | Style | Analogy | Example | Watch out for... |
@@ -865,6 +880,12 @@ An AI can write a polite, confident answer while silently making a bad search or
 
 You can compare against expected key facts or use an LLM grader, but always have a human inspect real failures before declaring victory. [C1]
 
+### Testing fast and free with an offline "stunt double" (`FakeLLM`)
+
+Calling a live cloud AI during every code check is slow and uses API quota. A common practice is writing a tiny **fake model** (like `tests/fakes.py`) that uses simple `if`/keyword rules instead of real AI thinking:
+- **Great for:** checking that your wiring works—buttons click properly, follow-up chats stay in the same thread, Alice's memories never leak to Bob, and `load_memories` runs before `classify`.
+- **Never use it for:** measuring real AI answer quality. Always run real evaluation scores against the real model.
+
 ### How to debug: follow the data trail
 
 When something goes wrong, check the step *right before* the mistake:
@@ -874,7 +895,7 @@ When something goes wrong, check the step *right before* the mistake:
 
 Logging each step's inputs/outputs (or using LangSmith traces) makes bugs obvious in seconds.
 
-### 10 rapid-fire self-check questions
+### 12 rapid-fire self-check questions
 
 Cover the right column and try answering each question in your own words:
 
@@ -890,6 +911,8 @@ Cover the right column and try answering each question in your own words:
 | How do two turns stay in one conversation? | Use the same `thread_id` with a checkpointer |
 | How does a *new* chat remember a user's preference? | Look up that user's saved records in a LangGraph Store (`user_id` namespace) |
 | What does LangMem add? | Tools/managers that extract, update, search memories and optimize prompts |
+| Why put `load_memories` before `classify`? | So saved preferences are always loaded before any routing decision is made |
+| Why use `enable_deletes=False` in LangMem? | Stops routine turns from accidentally erasing saved preferences while still allowing inserts and updates |
 
 ### Hands-on practice order
 
@@ -943,9 +966,11 @@ The five courses were filmed across different versions of LangChain/LangGraph. U
 | `.compile(checkpointer=..., store=...)` | Finalize the graph with short-term and/or long-term memory |
 | `Annotated[..., add_messages]` | Tell LangGraph to *append* messages instead of overwriting |
 | `interrupt(...)` / `Command(resume=...)` | Pause for human input and resume later |
+| `MarkdownHeaderTextSplitter(...)` | Split Markdown docs cleanly by `#` / `##` headings |
 | `store.put(ns, key, val)` | Save or overwrite a long-term record |
 | `store.get(ns, key)` | Read one record by exact key |
 | `store.search(ns, ...)` | List or search records inside a namespace |
+| `create_memory_store_manager(..., enable_deletes=False)` | Let LangMem add/update preferences in a Store without accidental deletes |
 
 ### Course sources
 

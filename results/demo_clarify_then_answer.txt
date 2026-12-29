@@ -1,9 +1,14 @@
-# demo_clarify_then_answer (thread demo_clarify_then_answer-2bcf0f)
+# demo_clarify_then_answer (thread demo_clarify_then_answer-50fce1)
 Student: How do I print?
 [route=clarify sources=[]]
-Assistant: Are you printing on campus or from home?
+Assistant: Are you printing a standard A4 document on campus, from home, or a large-format poster?
 Student: On campus.
 [route=retrieve sources=['P2']]
-Assistant: Sign in at a campus printer with the student card, then choose the queued job.
+Assistant: To print a standard A4 document on campus, send the file from a campus computer to the Campus-BW queue (black-and-white, double-sided by default) or the Campus-Color queue. Then, sign in at any campus follow-me printer with your student card or enter your 6-digit Print PIN, and choose the queued job on the printer screen to release it.
+
+Source: P2
+Student: Standard A4.
+[route=retrieve sources=['P2']]
+Assistant: To print a standard A4 document on campus, send the file from a campus computer to the Campus-BW queue (black-and-white, double-sided by default) or the Campus-Color queue. Then, sign in at any campus follow-me printer using your student card or enter your 6-digit Print PIN, and choose the queued job on the printer screen to release it.
 
 Source: P2

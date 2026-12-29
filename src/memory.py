@@ -138,11 +138,7 @@ def namespace_for_user(user_id: str) -> Tuple[str, ...]:
 
 
 def build_memory_store(path: Optional[Path] = None) -> InMemoryStore:
-    """Create the LangGraph long-term memory store used by LangMem.
-
-    When path is provided, memories are persisted to that local JSON file so they
-    survive restarts. When path is None (default), a fresh in-memory store is used.
-    """
+    """Create the LangGraph long-term memory store used by LangMem."""
     if path is not None:
         return JsonFileStore(path)
     return InMemoryStore()
@@ -168,7 +164,6 @@ def build_memory_manager(llm, store: BaseStore):
         enable_inserts=True,
         enable_deletes=False,
     )
-
 
 def _record_to_dict(value: dict) -> Optional[Dict[str, str]]:
     content = value.get("content", value) if isinstance(value, dict) else value

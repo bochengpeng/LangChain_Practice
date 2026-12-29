@@ -1,4 +1,4 @@
-# demo_abstain (thread demo_abstain-929e0a)
+# demo_abstain (thread demo_abstain-50f2ac)
 Student: Can you book a train ticket?
 [route=abstain sources=[]]
 Assistant: Sorry, the provided helpdesk policies (account access, printing, WiFi, laptop loans) do not cover that request.

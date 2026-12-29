@@ -75,6 +75,7 @@ COMMON_QUESTIONS = (
     "Which WiFi network should I use?",
     "I lost my MFA phone. How do I get back into my account?",
     "Can I renew my loan laptop?",
+    "I print usually from home. How can I print?",
 )
 
 ALL_POTENTIAL_QUESTIONS = (
@@ -91,6 +92,7 @@ ALL_POTENTIAL_QUESTIONS = (
     "How do I print on campus?",
     "How do I print a standard A4 document on campus?",
     "How do I print a standard A4 document from home?",
+    "I print usually from home. How can I print?",
     "How do I print a large-format A3 poster?",
     "How far in advance do I need to submit a poster for printing?",
     "What is my student printing quota and how is color billed?",

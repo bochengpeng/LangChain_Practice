@@ -68,7 +68,6 @@ def load_policy_chunks() -> List[Document]:
 
 class PolicyRetriever(BaseRetriever):
     """BM25 retriever that drops chunks sharing no topical word with the query.
-
     An empty result means "nothing relevant", which the graph turns into an abstain.
     """
 

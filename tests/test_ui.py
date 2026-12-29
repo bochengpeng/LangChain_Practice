@@ -39,12 +39,13 @@ def test_ui_langmem_situational_cross_thread_preference(monkeypatch):
     assert "Source: P2" in at.chat_message[1].markdown[0].value
 
 
-def test_ui_common_questions_renders_ten_and_clarifies_then_answers(monkeypatch):
+def test_ui_common_questions_renders_all_and_clarifies_then_answers(monkeypatch):
     monkeypatch.setenv("HELPDESK_FAKE", "1")
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    for index in range(10):
+    for index in range(11):
         assert at.button(key=f"common_q_{index}") is not None
+    assert "I print usually from home. How can I print?" == at.button(key="common_q_10").label
     assert all("try:" not in item.value.lower() for item in at.sidebar.markdown)
 
     # Click a clarify-triggering common question (CampusNet WiFi -> asks for OS/device).
@@ -71,7 +72,7 @@ def test_ui_searchable_question_dropdown_and_ask(monkeypatch):
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
     dropdown = at.selectbox(key="question_search_select")
-    assert len(dropdown.options) == 28
+    assert len(dropdown.options) == 29
     assert at.button(key="ask_selected_question").disabled is True
 
     question = "Can I get a Linux GPU workstation laptop for an AI project?"
