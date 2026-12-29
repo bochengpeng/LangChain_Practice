@@ -40,7 +40,12 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from baseline import build_baseline, run_baseline  # noqa: E402
 from graph import ask, build_graph  # noqa: E402
-from memory import clear_user_memories, load_user_memories  # noqa: E402
+from memory import (  # noqa: E402
+    DEFAULT_MEMORY_STORE_PATH,
+    build_memory_store,
+    clear_user_memories,
+    load_user_memories,
+)
 from retrieval import build_retriever  # noqa: E402
 
 
@@ -49,12 +54,14 @@ def load_systems():
     if os.getenv("HELPDESK_FAKE") == "1":
         from fakes import FakeLLM
         llm = FakeLLM()
+        store = build_memory_store()
     else:
         from config import get_llm
         llm = get_llm()
+        store = build_memory_store(DEFAULT_MEMORY_STORE_PATH)
     retriever = build_retriever()
     # One shared graph/checkpointer/store; each session uses its own thread_id and optional user_id.
-    return build_graph(llm=llm, retriever=retriever), build_baseline(llm=llm, retriever=retriever)
+    return build_graph(llm=llm, retriever=retriever, store=store), build_baseline(llm=llm, retriever=retriever)
 
 
 COMMON_QUESTIONS = (

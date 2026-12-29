@@ -19,7 +19,16 @@ from pydantic import BaseModel, Field
 
 from baseline import cited_sources
 from config import get_llm
-from memory import build_memory_manager, build_memory_store, format_memories, load_user_memories
+from memory import (
+    DEFAULT_MEMORY_STORE_PATH,
+    build_memory_manager,
+    build_memory_store,
+    format_memories,
+    format_memory_record,
+    load_user_memories,
+    load_user_memory_records,
+    resolve_clarify_with_memories,
+)
 from prompts import CLASSIFY_PROMPT, GRAPH_ANSWER_PROMPT, POLICY_CATALOG
 from retrieval import build_retriever, format_passages
 
@@ -33,7 +42,8 @@ ABSTAIN_MESSAGE = (
 
 class AgentState(TypedDict, total=False):
     messages: Annotated[List[BaseMessage], add_messages]  # whole conversation (short-term, per thread_id)
-    user_memories: List[str]  # long-term preferences recalled via LangMem (per user_id)
+    user_memories: List[str]  # formatted long-term preferences recalled via LangMem (per user_id)
+    user_memory_records: List[Dict[str, str]]  # structured preference records loaded before decisions
     current_question: str     # complete standalone question for this turn
     route: str                # clarify | retrieve | abstain (path taken this turn)
     missing_detail: Optional[str]
@@ -74,10 +84,23 @@ def _user_id(config: Optional[RunnableConfig]) -> Optional[str]:
     return raw.strip() if isinstance(raw, str) and raw.strip() else None
 
 
-def classify(state: AgentState, config: RunnableConfig, *, store: BaseStore, classifier) -> AgentState:
+def load_memories(state: AgentState, config: RunnableConfig, *, store: BaseStore) -> AgentState:
+    """Always load LangMem user preferences before any routing or answering decision."""
+    uid = _user_id(config)
+    records = load_user_memory_records(store, uid)
+    memories = [format_memory_record(record) for record in records]
+    log.info("load_memories user=%s memories=%d", uid or "anonymous", len(memories))
+    return {
+        "user_memory_records": records,
+        "user_memories": memories,
+    }
+
+
+def classify(state: AgentState, *, classifier) -> AgentState:
     message = state["messages"][-1].content
     prior = state["messages"][:-1]
-    memories = load_user_memories(store, _user_id(config))
+    memories = state.get("user_memories", [])
+    records = state.get("user_memory_records", [])
     result: Classification = classifier.invoke(
         {
             "catalog": POLICY_CATALOG,
@@ -89,14 +112,21 @@ def classify(state: AgentState, config: RunnableConfig, *, store: BaseStore, cla
         }
     )
     route = result.route
+    standalone_question = result.standalone_question or message
     missing = None
     clarifying_question = None
     if route == "clarify":
-        missing = result.missing_detail or "more details about your request"
-        clarifying_question = result.clarifying_question
+        resolved = resolve_clarify_with_memories(standalone_question, records)
+        if resolved:
+            log.info("classify memory_guard route=clarify->retrieve question=%r", resolved)
+            route = "retrieve"
+            standalone_question = resolved
+        else:
+            missing = result.missing_detail or "more details about your request"
+            clarifying_question = result.clarifying_question
     log.info(
         "classify route=%s missing=%s memories=%d question=%r",
-        route, missing, len(memories), result.standalone_question,
+        route, missing, len(memories), standalone_question,
     )
     # Per-turn fields are reset here so state from the previous turn cannot leak into this one.
     return {
@@ -104,7 +134,7 @@ def classify(state: AgentState, config: RunnableConfig, *, store: BaseStore, cla
         "route": route,
         "missing_detail": missing,
         "clarifying_question": clarifying_question,
-        "current_question": result.standalone_question or message,
+        "current_question": standalone_question,
         "retrieved_sources": [],
         "retrieved_passages": "",
         "final_answer": "",
@@ -196,13 +226,15 @@ def build_graph(llm=None, retriever=None, checkpointer=None, store=None, memory_
     answerer = GRAPH_ANSWER_PROMPT | llm | StrOutputParser()
 
     workflow = StateGraph(AgentState)
+    workflow.add_node("load_memories", load_memories)
     workflow.add_node("classify", partial(classify, classifier=classifier))
     workflow.add_node("clarify", clarify)
     workflow.add_node("retrieve", partial(retrieve, retriever=retriever))
     workflow.add_node("answer", partial(answer, answerer=answerer))
     workflow.add_node("abstain", abstain)
     workflow.add_node("remember", partial(remember, memory_manager=memory_manager))
-    workflow.add_edge(START, "classify")
+    workflow.add_edge(START, "load_memories")
+    workflow.add_edge("load_memories", "classify")
     workflow.add_conditional_edges(
         "classify", after_classify, {"clarify": "clarify", "retrieve": "retrieve", "abstain": "abstain"}
     )
@@ -240,7 +272,8 @@ def run_cli() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
-    graph = build_graph()
+    store = build_memory_store(DEFAULT_MEMORY_STORE_PATH) if args.user else build_memory_store()
+    graph = build_graph(store=store)
     thread = f"cli-{uuid.uuid4().hex[:8]}"
     user_label = f", user {args.user}" if args.user else ", anonymous (no LangMem)"
     print(f"Campus helpdesk (thread {thread}{user_label}). Type /new for a new thread, empty line to quit.")

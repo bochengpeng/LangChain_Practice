@@ -1,4 +1,5 @@
 .env
+.langmem_store.json
 __pycache__/
 *.pyc
 .venv/

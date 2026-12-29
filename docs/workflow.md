@@ -5,16 +5,17 @@ One-page view of the LangGraph workflow. Render with any Mermaid viewer (GitHub 
 ```mermaid
 flowchart TD
     U([User turn + thread_id + optional user_id]) --> S[(Checkpointer: MemorySaver<br/>short-term state per thread_id)]
-    U -. "if user_id set" .-> ST[(LangGraph Store: InMemoryStore<br/>long-term memories per user_id)]
-    S --> C
-    ST -. "load preferences" .-> C
+    U -. "if user_id set" .-> ST[(LangGraph Store: JsonFileStore / InMemoryStore<br/>long-term memories per user_id)]
+    S --> LM
+    ST -. "always read first" .-> LM
 
     subgraph STATE [AgentState shared by all nodes]
         direction LR
-        st["messages · user_memories · current_question · route<br/>missing_detail · pending_question · retrieved_sources · final_answer"]
+        st["messages · user_memories · user_memory_records · current_question · route<br/>missing_detail · pending_question · retrieved_sources · final_answer"]
     end
 
-    C["classify<br/>LangChain: ChatPromptTemplate + LLM.with_structured_output(Classification)<br/>merges reply with pending_question and matches situational preferences"]
+    LM["load_memories<br/>loads structured UserPreference records before any decision"]
+    LM --> C["classify<br/>LangChain: ChatPromptTemplate + LLM.with_structured_output(Classification)<br/>+ Python guard resolve_clarify_with_memories()"]
     C -- "route = clarify<br/>(missing detail or ambiguous situation)" --> CL["clarify<br/>stores pending_question + missing_detail<br/>asks focused clarifying question"]
     C -- "route = retrieve<br/>(clear + covered)" --> R["retrieve<br/>LangChain: PolicyRetriever (BM25 over P1-P4 chunks, k=4,<br/>source ID in metadata)"]
     C -- "route = abstain<br/>(not in P1-P4)" --> AB["abstain<br/>fixed 'not covered' message"]
@@ -33,7 +34,7 @@ flowchart TD
 | Piece | Role | Code |
 |---|---|---|
 | State (`AgentState`) | Shared information every node can read or update; persisted per thread | `src/graph.py` |
-| Node | One step that reads state and returns updates (`classify`, `clarify`, `retrieve`, `answer`, `abstain`, `remember`) | `src/graph.py` |
+| Node | One step that reads state and returns updates (`load_memories`, `classify`, `clarify`, `retrieve`, `answer`, `abstain`, `remember`) | `src/graph.py` |
 | Conditional edge | Chooses the next node from state: `after_classify`, `after_retrieve` | `src/graph.py` |
 | Retriever (LangChain) | Finds the policy chunks relevant to the question | `src/retrieval.py` |
 | Prompt (LangChain) | Builds the model request from question + passages / policy catalog + remembered preferences | `src/prompts.py` |

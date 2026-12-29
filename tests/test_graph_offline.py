@@ -194,3 +194,150 @@ def test_build_memory_manager_uses_real_langmem():
     manager = build_memory_manager(llm, store)
     assert isinstance(manager, MemoryStoreManager)
     assert manager.namespace({"configurable": {"user_id": "alice"}}) == ("helpdesk", "alice", "memories")
+    assert manager.memory_manager.enable_deletes is False
+
+
+def test_json_file_store_persists_and_clears_across_restarts(tmp_path):
+    from memory import build_memory_store, clear_user_memories, load_user_memories
+
+    mem_file = tmp_path / "langmem_store.json"
+    store1 = build_memory_store(mem_file)
+    g1 = build_graph(llm=FakeLLM(), retriever=build_retriever(), store=store1)
+    first = ask(g1, "I usually print from home. How do I print?", "restart-1", user_id="dana")
+    assert any("from home" in m.lower() for m in first["user_memories"])
+    assert mem_file.exists()
+
+    # Simulate a full app/CLI restart with a fresh store loaded from the same JSON file.
+    store2 = build_memory_store(mem_file)
+    g2 = build_graph(llm=FakeLLM(), retriever=build_retriever(), store=store2)
+    second = ask(g2, "How do I print?", "restart-2", user_id="dana")
+    assert second["route"] == "retrieve"
+    assert "from home" in second["current_question"].lower()
+    assert len(second["user_memories"]) >= 1
+
+    removed = clear_user_memories(store2, "dana")
+    assert removed >= 1
+
+    # Reload a third time to verify deletions also persisted to disk.
+    store3 = build_memory_store(mem_file)
+    assert load_user_memories(store3, "dana") == []
+
+
+def test_langmem_preserves_memories_across_unrelated_new_thread_questions(graph):
+    ask(graph, "I usually print from home. How do I print?", "nina-1", user_id="nina")
+    ask(graph, "Can you book a train ticket?", "nina-2", user_id="nina")
+    later = ask(graph, "How do I print?", "nina-3", user_id="nina")
+    assert later["route"] == "retrieve"
+    assert "from home" in later["current_question"].lower()
+    assert any("from home" in m.lower() for m in later["user_memories"])
+
+
+def test_load_memories_node_runs_before_classify(graph):
+    assert "load_memories" in graph.nodes
+    visited = []
+    for update in graph.stream(
+        {"messages": [{"role": "user", "content": "How do I print?"}]},
+        config={"configurable": {"thread_id": "order-1", "user_id": "nobody"}},
+        stream_mode="updates",
+    ):
+        visited.extend(update.keys())
+    assert visited[0] == "load_memories"
+    assert visited[1] == "classify"
+
+
+def _always_clarify(_prompt_value):
+    from graph import Classification
+
+    return Classification(
+        route="clarify",
+        missing_detail="printing details",
+        clarifying_question="Are you printing standard A4 or large-format A3/posters?",
+        standalone_question="How do I print?",
+    )
+
+
+def _stub_answer(_prompt_value):
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content="Stub answer. Source: P2")
+
+
+def test_memory_guard_overrides_stubborn_clarify_llm():
+    from langchain_core.runnables import RunnableLambda
+    from memory import UserPreference, build_memory_store, namespace_for_user
+
+    class AlwaysClarifyLLM(RunnableLambda):
+        def __init__(self):
+            super().__init__(_stub_answer)
+
+        def with_structured_output(self, schema, **kwargs):
+            return RunnableLambda(_always_clarify)
+
+        def create_memory_manager(self, store):
+            from fakes import FakeMemoryStoreManager
+
+            return FakeMemoryStoreManager(store)
+
+    store = build_memory_store()
+    alice_ns = namespace_for_user("alice")
+    store.put(
+        alice_ns,
+        "printing_general",
+        {
+            "kind": "UserPreference",
+            "content": UserPreference(
+                category="printing_preference",
+                situation="general",
+                detail="User usually prints standard A4 from home.",
+            ).model_dump(),
+        },
+    )
+    stubborn_graph = build_graph(llm=AlwaysClarifyLLM(), retriever=build_retriever(), store=store)
+
+    # Alice has one clear default preference -> Python guard upgrades clarify to retrieve.
+    alice_out = ask(stubborn_graph, "How do I print?", "guard-alice", user_id="alice")
+    assert alice_out["route"] == "retrieve"
+    assert "P2" in alice_out["retrieved_sources"]
+    assert "from home" in alice_out["current_question"].lower()
+
+    # Bob has no memories -> still clarifies.
+    bob_out = ask(stubborn_graph, "How do I print?", "guard-bob", user_id="bob")
+    assert bob_out["route"] == "clarify"
+
+    # Add a second conflicting situational printing preference for Alice -> must clarify again.
+    store.put(
+        alice_ns,
+        "printing_poster",
+        {
+            "kind": "UserPreference",
+            "content": UserPreference(
+                category="printing_preference",
+                situation="poster printing",
+                detail="Uses the Media Lab A3 plotter in Building C.",
+            ).model_dump(),
+        },
+    )
+    conflict_out = ask(stubborn_graph, "How do I print?", "guard-conflict", user_id="alice")
+    assert conflict_out["route"] == "clarify"
+
+
+def test_memory_guard_respects_explicit_override_and_goal_less_statement():
+    from memory import resolve_clarify_with_memories
+
+    records = [
+        {
+            "category": "printing_preference",
+            "situation": "general",
+            "detail": "User usually prints standard A4 from home.",
+        },
+        {
+            "category": "account_role",
+            "situation": "general",
+            "detail": "User is an enrolled student.",
+        },
+    ]
+    assert resolve_clarify_with_memories("How do I print?", records) is not None
+    assert resolve_clarify_with_memories("How do I print a poster?", records) is None
+    assert resolve_clarify_with_memories("Today only I need to print on campus.", records) is None
+    assert resolve_clarify_with_memories("I cannot access my recovery email.", records) is None
+    assert resolve_clarify_with_memories("I can't log in.", records) is None

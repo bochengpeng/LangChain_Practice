@@ -33,14 +33,15 @@ For example, if someone simply asks *"How do I print?"*, the right answer depend
 
 ```mermaid
 flowchart TD
-    U(["User sends a message"]) --> C["1. Classify: Check question, chat history, and saved preferences"]
-    C -->|"Missing key details"| CL["2. Clarify: Ask a short follow-up question"]
-    C -->|"Outside the 4 policies"| AB["5. Abstain: Say the policies do not cover it"]
-    C -->|"Clear and covered"| R["3. Retrieve: Search P1-P4 for matching sections"]
+    U(["User sends a message"]) --> LM["1. Load memories: Always check saved preferences first"]
+    LM --> C["2. Classify: Check question, chat history, and saved preferences"]
+    C -->|"Missing key details"| CL["3. Clarify: Ask a short follow-up question"]
+    C -->|"Outside the 4 policies"| AB["6. Abstain: Say the policies do not cover it"]
+    C -->|"Clear and covered"| R["4. Retrieve: Search P1-P4 for matching sections"]
     R -->|"Nothing relevant found"| AB
-    R -->|"Matching sections found"| A["4. Answer: Reply using only those sections + Source: Pn"]
+    R -->|"Matching sections found"| A["5. Answer: Reply using only those sections + Source: Pn"]
     A -->|"Unsupported or no citation"| AB
-    CL --> RM["6. Remember: Save any new lasting preference"]
+    CL --> RM["7. Remember: Save or update lasting preferences"]
     A --> RM
     AB --> RM
     RM --> END(["Send reply to user"])
@@ -75,11 +76,12 @@ The baseline has **no routing and no memory**. It always searches and tries to a
 
 ## What LangGraph does
 
-LangGraph runs the **decision-making workflow** in `src/graph.py`. Instead of blindly answering every message, it walks through six small steps while carrying a shared clipboard of chat details:
+LangGraph runs the **decision-making workflow** in `src/graph.py`. Instead of blindly answering every message, it walks through **seven** small steps while carrying a shared clipboard of chat details:
 
 | Step (Node) | Plain-language job |
 | --- | --- |
-| **`classify`** | Reads your message, recent chat, any waiting question, and your saved preferences, then picks one path: **clarify**, **retrieve**, or **abstain** |
+| **`load_memories`** | Runs **first on every turn** to load saved preferences for the current User ID before any decision is made |
+| **`classify`** | Reads your message, recent chat, any waiting question, and your saved preferences (with a built-in Python safety check so clear saved defaults are never ignored), then picks one path: **clarify**, **retrieve**, or **abstain** |
 | **`clarify`** | Asks for the missing detail and holds onto your unfinished question so the next message can finish it (even across 2+ follow-up turns) |
 | **`retrieve`** | Searches the 4 policy files for the matching sections and clears the waiting question |
 | **`answer`** | Writes a short answer based only on the found sections and checks that it cites a real policy (`Source: P1`–`P4`); if not, it refuses to guess |
@@ -102,15 +104,19 @@ Short-term memory only lasts inside **one** chat. **LangMem** (`src/memory.py`) 
 ```mermaid
 flowchart LR
     T1["Chat 1 (Alice): Shares a habit"] --> LM["LangMem saves preference under Alice's User ID"]
-    LM --> ST[("Alice's Memory Store")]
-    ST --> T2["Chat 2 (Alice): Asks a short question -> Assistant recalls habit"]
+    LM --> ST[("Alice's Memory Store (.langmem_store.json)")]
+    ST --> T2["Chat 2 or after restart (Alice): Assistant recalls habit first"]
     ST -. "Not shared (different User ID)" .-> T3["Chat 1 (Bob): Starts clean with no shared memory"]
 ```
 
 What makes this memory **situational** is that every saved note records three simple things:
 - **Topic** (for example: printing, WiFi device, laptop loan, role, or answer style)
-- **When it applies** (for example: *for standard assignments* vs. *for posters*)
+- **When it applies** (defaults to **general** unless you state a narrower condition, like *for standard assignments* vs. *for posters*)
 - **Preference** (for example: *prints A4 from home* vs. *uses the Media Lab*)
+
+Two built-in safety rules keep long-term memory reliable:
+- **Saved to disk for live sessions:** Streamlit and `--user` terminal sessions save preferences locally in `.langmem_store.json` (ignored by Git), so your preferences survive restarting the app until you click **Clear user memories**.
+- **Never accidentally wiped:** Normal questions in new chats can add or update preferences, but automatic deletion is turned off so an everyday question never erases what the assistant already knows about you.
 
 | What LangMem remembers | What LangMem ignores |
 | --- | --- |
@@ -128,7 +134,8 @@ What makes this memory **situational** is that every saved note records three si
 | Searches policies and cites `Source: Pn` | Yes | Yes |
 | Asks clarifying questions when details are missing | No | Yes (even multi-turn) |
 | Remembers follow-up context inside one chat | No | Yes (per Thread ID) |
-| Remembers situational preferences in new chats | No | Yes (per User ID) |
+| Remembers situational preferences in new chats | No | Yes (always checked first, per User ID) |
+| Keeps preferences after restarting the app | No | Yes (saved locally in `.langmem_store.json`) |
 | Refuses unsupported questions (like library opening hours) | Often guesses | Yes (abstains safely) |
 
 ---
@@ -137,10 +144,10 @@ What makes this memory **situational** is that every saved note records three si
 
 | Mode | Command | What you get |
 | --- | --- | --- |
-| **Web app (Streamlit)** | `streamlit run src/app.py` | Chat UI with LangGraph vs. Baseline toggle, User ID & saved preferences sidebar, **10 quick-pick buttons**, and a **searchable dropdown of 28 common questions** with an **Ask** button |
+| **Web app (Streamlit)** | `streamlit run src/app.py` | Chat UI with LangGraph vs. Baseline toggle, User ID, saved preferences viewer + clear button, **10 quick-pick buttons**, and a **searchable dropdown of 28 common questions** with an **Ask** button |
 | **Terminal chat** | `python src/graph.py --user alice` | Interactive text chat (`/new` starts a new thread with the same user) |
 | **Scripted demos** | `python src/demo.py` | Runs multi-turn clarification, abstention, and cross-thread memory demos |
-| **Offline unit tests** | `python -m pytest tests -v` | Runs 19 fast offline checks using a practice dummy AI (`tests/fakes.py`)—no API key needed |
+| **Offline unit tests** | `python -m pytest tests -v` | Runs 24 fast offline checks using a practice dummy AI (`tests/fakes.py`)—no API key needed |
 | **Full evaluation** | `python tests/run_cases.py --label v2 --delay 4` | Compares Baseline vs. Graph on 24 test cases plus thread-isolation and memory checks |
 
 ---

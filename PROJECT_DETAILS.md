@@ -223,10 +223,11 @@ Source: P2 Printing
 
 A different `thread_id` does not inherit the previous conversation. This prevents one user's unresolved question from leaking into another user's conversation.
 
-2. **Long-term memory (`LangMem` + `InMemoryStore`, per `user_id`):** implemented in `src/memory.py` using `langmem.create_memory_store_manager` with the situational `UserPreference` schema (`category`, `situation`, `detail`) and namespace `("helpdesk", "{user_id}", "memories")`. When a `user_id` is supplied:
-   - `classify` loads saved preferences for that `user_id` and injects them into `CLASSIFY_PROMPT`, applying a preference only when its situation matches the user's current request (or clarifying when multiple saved situations could apply). `answer` also receives them for context and response-style preferences while never inventing policy facts.
-   - `remember` runs after `clarify`, `answer`, or `abstain` (inspecting the last two exchanges) to extract or update durable, non-sensitive situational preferences (e.g., assignment vs. poster printing, device OS on CampusNet, preferred laptop loan tier, or answer style) without overwriting defaults on one-off overrides.
-   - A new thread for the same `user_id` recalls those preferences, while different `user_id` values and anonymous threads (`user_id=None`) stay strictly isolated.
+2. **Long-term memory (`LangMem` + `JsonFileStore` / `InMemoryStore`, per `user_id`):** implemented in `src/memory.py` using `langmem.create_memory_store_manager` (`enable_deletes=False`) with the situational `UserPreference` schema (`category`, `situation`, `detail`) and namespace `("helpdesk", "{user_id}", "memories")`. Interactive Streamlit and `--user` CLI sessions persist records to `.langmem_store.json`. When a `user_id` is supplied:
+   - `load_memories` runs first on every turn (before `classify`) to load structured preference records into `AgentState`.
+   - `classify` injects those preferences into `CLASSIFY_PROMPT`, and a deterministic Python guard (`resolve_clarify_with_memories`) upgrades `clarify` to `retrieve` whenever a non-conflicting saved preference supplies the missing detail (while still clarifying for conflicting situations, explicit overrides, or anonymous users). `answer` also receives them for context and response-style preferences while never inventing policy facts.
+   - `remember` runs after `clarify`, `answer`, or `abstain` (inspecting the last two exchanges) to extract or update durable, non-sensitive situational preferences without accidentally deleting existing memories or overwriting defaults on one-off overrides.
+   - A new thread (or restarted session) for the same `user_id` recalls those preferences, while different `user_id` values and anonymous threads (`user_id=None`) stay strictly isolated.
 
 ## 7. Streamlit user interface
 
