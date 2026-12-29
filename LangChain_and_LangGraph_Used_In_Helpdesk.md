@@ -1,237 +1,161 @@
-# How LangChain, LangGraph, and LangMem Are Used in the Campus IT Helpdesk
+# How LangChain, LangGraph, and LangMem Work in the Campus IT Helpdesk
 
-## Project context
+## The big picture
 
-This project is a fictional **Campus IT Helpdesk Assistant** that answers user
-questions strictly from four synthetic policy documents in `data/`:
+This project is a practice **Campus IT Helpdesk Assistant**. It answers questions using **only** four fictional campus IT policy files. When a question is missing important details, it asks the user to clarify. When a question is outside the policies, it honestly says so instead of guessing. When a user signs in with a User ID, it also remembers their habits for future chats.
 
-- **P1 - Account access** (`data/P1_account_access.md`) — student, staff, and guest password resets; lockouts; lost MFA devices; verification methods.
-- **P2 - Printing** (`data/P2_printing.md`) — standard A4 on campus vs. from home; large-format A3/poster printing at the Media Lab; print quota and billing.
-- **P3 - WiFi** (`data/P3_wifi.md`) — CampusNet vs. CampusGuest vs. eduroam; OS-specific setup (Windows, macOS/iOS, Android, Linux/Chromebook); troubleshooting; dormitory smart devices.
-- **P4 - Laptop loans** (`data/P4_laptop_loans.md`) — 1-day study loans, 7-day project/exam loans, and 3-day Linux GPU workstation loans; OS availability; renewals and late rules (intentionally omitting library opening hours as a retrieval trap).
+If you remember only three ideas, remember these:
 
-Because each policy branches on details such as user role, print job type,
-device OS, or loan tier, a broad question such as:
+| Tool | Plain-language role | Everyday analogy |
+| --- | --- | --- |
+| **LangChain** | Searches the policy files, prepares the prompt, and talks to Gemini | The **researcher** who finds the right pages and drafts the answer |
+| **LangGraph** | Controls the step-by-step flow and keeps track of the current chat | The **flowchart and clipboard** that decides what happens next |
+| **LangMem** | Saves and recalls a user's lasting preferences across separate chats | The **personal notebook** that remembers how you usually do things |
 
-> How do I print?
+---
 
-cannot be answered reliably in one shot. The assistant must **ask clarifying
-questions** when key details are missing, **retrieve and cite** the supporting
-policy (`Source: Pn`), **abstain** when a topic is outside `P1`–`P4`, and
-**remember situational user preferences** across separate conversations when a
-user ID is provided.
+## What policies the helpdesk knows
 
-To demonstrate the value of stateful orchestration, the project compares a
-fixed, stateless **LangChain baseline** against a stateful **LangGraph + LangMem
-workflow**.
+Every policy has different rules depending on the user's situation, which is why the assistant often needs to ask a quick follow-up question before answering:
+
+| Policy | Topic | Details that change the answer |
+| --- | --- | --- |
+| **P1** | Account access (`data/P1_account_access.md`) | Role (student, staff, or guest), problem type (password reset, lockout, lost MFA phone), and whether you are on campus or remote |
+| **P2** | Printing (`data/P2_printing.md`) | Print type (standard A4 vs. A3 poster), location (on campus vs. from home), and regular week vs. exam week for posters |
+| **P3** | WiFi (`data/P3_wifi.md`) | Who you are (student/staff, visitor, visiting academic) and your device (Windows, macOS/iOS, Android, Linux/Chromebook, or dorm game console/TV) |
+| **P4** | Laptop loans (`data/P4_laptop_loans.md`) | Loan type (1-day study, 7-day project/exam, or 3-day Linux GPU workstation) and OS choice *(deliberately has no library opening hours)* |
+
+For example, if someone simply asks *"How do I print?"*, the right answer depends on whether they are printing a normal A4 paper or a poster, and whether they are on campus or at home.
+
+---
+
+## How one message moves through the assistant
+
+```mermaid
+flowchart TD
+    U(["User sends a message"]) --> C["1. Classify: Check question, chat history, and saved preferences"]
+    C -->|"Missing key details"| CL["2. Clarify: Ask a short follow-up question"]
+    C -->|"Outside the 4 policies"| AB["5. Abstain: Say the policies do not cover it"]
+    C -->|"Clear and covered"| R["3. Retrieve: Search P1-P4 for matching sections"]
+    R -->|"Nothing relevant found"| AB
+    R -->|"Matching sections found"| A["4. Answer: Reply using only those sections + Source: Pn"]
+    A -->|"Unsupported or no citation"| AB
+    CL --> RM["6. Remember: Save any new lasting preference"]
+    A --> RM
+    AB --> RM
+    RM --> END(["Send reply to user"])
+```
 
 ---
 
 ## What LangChain does
 
-LangChain handles the **document retrieval, prompt construction, model calls,
-and output parsing** across both the baseline and the graph nodes:
+LangChain handles the **reading, searching, and AI conversation** pieces:
 
-1. **Document loading and splitting (`src/retrieval.py`):**
-   `MarkdownHeaderTextSplitter` splits `data/P1`–`P4` by `##` headers into 21
-   focused LangChain `Document` chunks, attaching `source` (`P1`–`P4`), `title`,
-   and `file` metadata to each chunk.
-2. **Retrieval (`src/retrieval.py`):**
-   `PolicyRetriever` subclasses LangChain's `BaseRetriever` and uses BM25
-   keyword search (`k=4`, `min_score=0.5`) with simple stemming and stemmed
-   generic words so off-topic queries and isolated fragments return no passages.
-3. **Model configuration (`src/config.py`):**
-   `get_llm()` creates a `ChatGoogleGenerativeAI` chat model (defaulting to
-   `gemini-3.5-flash-lite`) using `GOOGLE_API_KEY` from `.env`.
-4. **Prompt templates (`src/prompts.py`):**
-   `ChatPromptTemplate` defines `BASELINE_ANSWER_PROMPT`, `GRAPH_ANSWER_PROMPT`,
-   and `CLASSIFY_PROMPT` (which embeds `POLICY_CATALOG`, remembered situational
-   preferences, recent history, and any pending unresolved question).
-5. **Structured routing and output parsing (`src/graph.py`, `src/baseline.py`):**
-   - `CLASSIFY_PROMPT | llm.with_structured_output(Classification)` parses the
-     router's decision into a Pydantic `Classification` schema with `route`
-     (`clarify`, `retrieve`, or `abstain`), `missing_detail`,
-     `standalone_question`, and `clarifying_question`.
-   - `GRAPH_ANSWER_PROMPT | llm | StrOutputParser()` (and the baseline's
-     `RunnableLambda` + `BASELINE_ANSWER_PROMPT | llm | StrOutputParser()`)
-     converts model responses into clean text ending with `Source: Pn` (or
-     `NOT_COVERED`).
+| Step | What it does in plain words | File |
+| --- | --- | --- |
+| **Split policies** | Breaks the 4 Markdown policy files into 21 small sections, keeping each policy ID (`P1`–`P4`) attached | `src/retrieval.py` |
+| **Search policies** | Uses keyword search (BM25) to pick up to 4 sections that match the question, or returns nothing if the topic is off-base | `src/retrieval.py` |
+| **Connect to Gemini** | Loads your API key from `.env` and connects to the Gemini model | `src/config.py` |
+| **Build prompts** | Fills clean templates with the policy catalog, retrieved sections, chat history, and saved preferences | `src/prompts.py` |
+| **Read structured results** | Turns Gemini's routing decision into clean fields (which path to take, what detail is missing, and what to ask) | `src/graph.py` |
 
-LangChain does **not** manage multi-turn conversation state or decide whether to
-clarify, retrieve, or abstain on its own—in `src/baseline.py`, the fixed chain
-always retrieves and answers with no memory between turns.
+### The simple Baseline (for comparison)
 
-Main LangChain files:
+`src/baseline.py` uses **only LangChain** in a straight line:
 
-- `src/config.py`
-- `src/retrieval.py`
-- `src/prompts.py`
-- `src/baseline.py`
+```mermaid
+flowchart LR
+    Q(["Question"]) --> S["Search policies"] --> G["Ask Gemini"] --> R(["Reply"])
+```
+
+The baseline has **no routing and no memory**. It always searches and tries to answer—even when a question is vague or outside the policies—so you can clearly see how much better the LangGraph workflow behaves on the same test questions.
 
 ---
 
 ## What LangGraph does
 
-LangGraph provides the **stateful control flow and short-term thread memory**
-around the LangChain components using `StateGraph(AgentState)`.
+LangGraph runs the **decision-making workflow** in `src/graph.py`. Instead of blindly answering every message, it walks through six small steps while carrying a shared clipboard of chat details:
 
-The graph has **six nodes**:
+| Step (Node) | Plain-language job |
+| --- | --- |
+| **`classify`** | Reads your message, recent chat, any waiting question, and your saved preferences, then picks one path: **clarify**, **retrieve**, or **abstain** |
+| **`clarify`** | Asks for the missing detail and holds onto your unfinished question so the next message can finish it (even across 2+ follow-up turns) |
+| **`retrieve`** | Searches the 4 policy files for the matching sections and clears the waiting question |
+| **`answer`** | Writes a short answer based only on the found sections and checks that it cites a real policy (`Source: P1`–`P4`); if not, it refuses to guess |
+| **`abstain`** | Replies with a clear message saying the four helpdesk policies do not cover that request |
+| **`remember`** | Runs at the end of every turn to update long-term preferences if a User ID is active |
 
-1. **`classify`** — loads the user's long-term memories (if `user_id` is set),
-   formats recent chat history, combines any `pending_question` with the latest
-   message, and calls the structured classifier to choose a route.
-2. **`clarify`** — asks a focused clarifying question and saves the unresolved
-   (or partially merged) question in `pending_question` for the next turn.
-3. **`retrieve`** — queries `PolicyRetriever` (`k=4`), stores `retrieved_sources`
-   and `retrieved_passages`, and clears `pending_question` and `missing_detail`.
-4. **`answer`** — sends the retrieved passages and matched preferences to the
-   answer chain and checks that the reply is neither `NOT_COVERED` nor missing a
-   valid `Source: Pn` citation; otherwise it converts the turn into `abstain`.
-5. **`abstain`** — returns the fixed `ABSTAIN_MESSAGE` stating that `P1`–`P4`
-   do not cover the request.
-6. **`remember`** — runs after `clarify`, `answer`, or `abstain` to extract or
-   update durable user preferences through LangMem when a `user_id` is present.
+### Short-term memory (keeping one chat together)
 
-Two conditional edges steer execution:
+Each conversation gets its own **Thread ID**. LangGraph saves the chat history and any unfinished question under that Thread ID:
 
-- **`after_classify`** routes from `classify` to `clarify`, `retrieve`, or
-  `abstain`.
-- **`after_retrieve`** routes from `retrieve` to `answer` (when passages were
-  found) or `abstain` (when retrieval returned nothing).
-
-The workflow paths are:
-
-```text
-START -> classify
-          ├── clarify  -----------------------------------------> remember -> END
-          ├── abstain  -----------------------------------------> remember -> END
-          └── retrieve -> (passages found?)
-                            ├── yes -> answer (valid citation?)
-                            │            ├── yes ---------------> remember -> END
-                            │            └── no (abstain) ------> remember -> END
-                            └── no  -> abstain -----------------> remember -> END
-```
-
-`AgentState` tracks all working data for a conversation thread:
-
-- `messages` (appended via `add_messages`)
-- `user_memories`
-- `current_question`
-- `route`
-- `missing_detail` and `clarifying_question`
-- `pending_question`
-- `retrieved_sources` and `retrieved_passages`
-- `final_answer`
-
-**Short-term memory (per thread):** Compiling the graph with `MemorySaver()`
-persists `AgentState` by `thread_id`. Follow-up replies in the same thread
-continue an unresolved question (including multi-turn clarification such as
-`"How do I print?"` → `"On campus."` → `"Standard A4."`), while a different
-`thread_id` starts completely isolated.
-
-Main LangGraph files:
-
-- `src/graph.py`
-- `src/app.py`
-- `src/demo.py`
+- **Same chat (same Thread ID):** Saying *"On campus."* after *"How do I print?"* continues the printing question.
+- **New chat (different Thread ID):** Starts fresh, so one person's unfinished question never leaks into another chat.
 
 ---
 
 ## What LangMem does (long-term situational memory)
 
-LangMem (`src/memory.py`) works on top of LangGraph's `InMemoryStore` to
-remember **durable, situational preferences across separate threads** for the
-same `user_id`:
+Short-term memory only lasts inside **one** chat. **LangMem** (`src/memory.py`) gives the assistant **long-term memory across separate chats** whenever you enter a **User ID** (such as `alice`).
 
-- Uses `langmem.create_memory_store_manager` with the Pydantic `UserPreference`
-  schema:
-  - `category`: `account_role`, `account_verification`, `printing_preference`,
-    `wifi_device`, `laptop_loan_preference`, `response_style`, or `other`
-  - `situation`: the condition when the preference applies (for example,
-    `"standard assignments"`, `"poster printing"`, `"daily laptop WiFi"`,
-    `"AI or coding project loan"`, or `"general"`)
-  - `detail`: short factual preference statement
-- Stores records under the user-scoped namespace
-  `("helpdesk", user_id, "memories")` and formats them into prompts as
-  `[category | when: <situation>] <detail>`.
-- In the `remember` node (`src/graph.py`), passes the last 4 messages (two
-  exchanges) so LangMem sees both a clarifying question and the user's answer.
-- Keeps separate records for different situations in the same category, updates
-  a record only when the preference for the *same* situation changes, ignores
-  one-off exceptions (such as `"today only"`), and keeps different `user_id`
-  values and anonymous threads (`user_id=None`) strictly isolated.
+```mermaid
+flowchart LR
+    T1["Chat 1 (Alice): Shares a habit"] --> LM["LangMem saves preference under Alice's User ID"]
+    LM --> ST[("Alice's Memory Store")]
+    ST --> T2["Chat 2 (Alice): Asks a short question -> Assistant recalls habit"]
+    ST -. "Not shared (different User ID)" .-> T3["Chat 1 (Bob): Starts clean with no shared memory"]
+```
 
-Main LangMem file:
+What makes this memory **situational** is that every saved note records three simple things:
+- **Topic** (for example: printing, WiFi device, laptop loan, role, or answer style)
+- **When it applies** (for example: *for standard assignments* vs. *for posters*)
+- **Preference** (for example: *prints A4 from home* vs. *uses the Media Lab*)
 
-- `src/memory.py`
-
----
-
-## Grounding, UI, and testing
-
-- **Grounded safety checks:** Out-of-scope requests (such as train tickets or
-  tuition refunds) and retrieval traps (such as library opening hours) end in
-  `abstain` via either `classify`, empty BM25 retrieval, or `answer` citation
-  validation.
-- **Interfaces:**
-  - CLI (`python src/graph.py [--user <id>]`) with `/new` to start a new thread.
-  - Scripted demonstrations (`python src/demo.py`) covering multi-turn
-    clarification, abstention, and cross-thread situational LangMem recall.
-  - Streamlit web UI (`streamlit run src/app.py`) with a **LangGraph workflow**
-    vs. **LangChain baseline** toggle, `User ID (LangMem)` and `Thread ID`
-    controls, remembered-preferences viewer and clear button, **10 quick-pick
-    common question buttons**, and a **searchable dropdown of 28 potential
-    questions** paired with an **Ask** button.
-- **Offline tests and evaluation:**
-  - `tests/fakes.py` supplies a deterministic offline `FakeLLM` and
-    `FakeMemoryStoreManager` for fast plumbing tests without API calls.
-  - `tests/test_graph_offline.py` and `tests/test_ui.py` run **19 automated
-    `pytest` checks** covering all four policies, multi-turn clarification,
-    thread isolation, situational LangMem recall/overrides, and the Streamlit UI.
-  - `tests/cases.json` and `tests/run_cases.py` compare Baseline vs. Graph on
-    **24 evaluation cases** plus thread-isolation and situational LangMem checks.
-
----
-
-## Why these libraries are used together
-
-| Library | Responsibility in this project |
+| What LangMem remembers | What LangMem ignores |
 | --- | --- |
-| **LangChain** | Load/split policy Markdown, retrieve passages via BM25, build prompts, call Gemini, and parse structured routes or cited answers |
-| **LangGraph** | Orchestrate the 6-node workflow, conditional routing, multi-turn clarification state, citation validation, and per-thread `MemorySaver` / `InMemoryStore` |
-| **LangMem** | Extract, update, and recall situational `UserPreference` memories across threads for each `user_id` |
-
-Keeping these roles separate makes the helpdesk predictable and auditable: the
-model handles language understanding and phrasing, while Python code controls
-policy retrieval, routing transitions, citation enforcement, and memory scope.
+| Lasting habits (*"For assignments I usually print from home"*) | One-time exceptions (*"Normally from home, but today only on campus"*) |
+| Separate habits for different situations (assignments *and* posters) | Bare one-off answers to a clarifying question |
+| Updated habits when you change your mind for the same situation | Policy rules, passwords, emails, or personal data |
+| Only saved when a **User ID** is set | Anything in anonymous mode (blank User ID) |
 
 ---
 
-## Complete example
+## Baseline vs. LangGraph + LangMem at a glance
 
-Consider a student (`user_id="alice"`) across two separate conversations:
+| Capability | LangChain Baseline | LangGraph + LangMem |
+| --- | :---: | :---: |
+| Searches policies and cites `Source: Pn` | Yes | Yes |
+| Asks clarifying questions when details are missing | No | Yes (even multi-turn) |
+| Remembers follow-up context inside one chat | No | Yes (per Thread ID) |
+| Remembers situational preferences in new chats | No | Yes (per User ID) |
+| Refuses unsupported questions (like library opening hours) | Often guesses | Yes (abstains safely) |
 
-1. **Thread 1:** Alice says, *"For standard assignments I usually print A4 from
-   home, and for posters I always use the Media Lab. How do I print my
-   assignment?"*
-   - LangGraph `classify` routes to `retrieve` (`P2`).
-   - LangChain's `PolicyRetriever` fetches the P2 web print portal section, and
-     `answer` responds with `Source: P2`.
-   - LangGraph `remember` calls LangMem, which stores two separate situational
-     memories for `alice`: one `when: standard assignments` and one
-     `when: poster printing`.
-2. **Thread 2 (brand-new `thread_id`, same `user_id="alice"`):** Alice asks,
-   *"How do I print my assignment?"*
-   - `classify` loads Alice's memories, matches `when: standard assignments`,
-     skips clarification, and routes straight to `retrieve` → `answer` (`Source: P2`).
-3. **Thread 3 (same `user_id="alice"`):** Alice asks simply, *"How do I print?"*
-   - Because Alice has two different saved printing situations, `classify`
-     routes to `clarify` and asks whether she is printing a standard assignment
-     or a poster.
-4. **Another user (`user_id="bob"`):** Bob asks *"How do I print?"*
-   - Bob sees none of Alice's memories and goes through standard multi-turn
-     clarification (`"On campus."` → `"Standard A4."` → `Source: P2`).
+---
 
-In one sentence: **LangChain retrieves policy evidence and talks to Gemini,
-LangGraph controls the stateful clarify–retrieve–answer–abstain workflow, and
-LangMem remembers each user's situational preferences across conversations.**
+## How you run and test the project
+
+| Mode | Command | What you get |
+| --- | --- | --- |
+| **Web app (Streamlit)** | `streamlit run src/app.py` | Chat UI with LangGraph vs. Baseline toggle, User ID & saved preferences sidebar, **10 quick-pick buttons**, and a **searchable dropdown of 28 common questions** with an **Ask** button |
+| **Terminal chat** | `python src/graph.py --user alice` | Interactive text chat (`/new` starts a new thread with the same user) |
+| **Scripted demos** | `python src/demo.py` | Runs multi-turn clarification, abstention, and cross-thread memory demos |
+| **Offline unit tests** | `python -m pytest tests -v` | Runs 19 fast offline checks using a practice dummy AI (`tests/fakes.py`)—no API key needed |
+| **Full evaluation** | `python tests/run_cases.py --label v2 --delay 4` | Compares Baseline vs. Graph on 24 test cases plus thread-isolation and memory checks |
+
+---
+
+## Walk through a real example
+
+Imagine **Alice** and **Bob** using the helpdesk:
+
+1. **Alice (Chat 1):** *"For standard assignments I usually print A4 from home, and for posters I always use the Media Lab. How do I print my assignment?"*
+   - The assistant finds the P2 home-printing steps, answers with `Source: P2`, and **LangMem** saves two separate notes for Alice: one for *assignments* and one for *posters*.
+2. **Alice (Brand-new Chat 2):** *"How do I print my assignment?"*
+   - Even in a new chat, the assistant checks Alice's notebook, sees her *assignments* habit, skips asking where she is printing, and gives the home-printing steps right away (`Source: P2`).
+3. **Alice (Brand-new Chat 3):** *"How do I print?"*
+   - Alice has *two* different printing habits saved and didn't say which one she needs today, so the assistant asks: *"Are you printing a standard assignment or a poster?"*
+4. **Bob (Chat 1):** *"How do I print?"*
+   - Bob never sees Alice's preferences. The assistant asks Bob for both his location and print type (`"On campus."` → `"Standard A4."` → `Source: P2`).
+
+**In one sentence:** **LangChain** finds policy facts and talks to Gemini, **LangGraph** runs the smart flowchart that clarifies, checks citations, and refuses to guess, and **LangMem** remembers each user's habits for specific situations across chats.
