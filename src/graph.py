@@ -44,8 +44,8 @@ class AgentState(TypedDict, total=False):
     messages: Annotated[List[BaseMessage], add_messages]  # whole conversation (short-term, per thread_id)
     user_memories: List[str]  # formatted long-term preferences recalled via LangMem (per user_id)
     user_memory_records: List[Dict[str, str]]  # structured preference records loaded before decisions
-    current_question: str     # complete standalone question for this turn
-    route: str                # clarify | retrieve | abstain (path taken this turn)
+    current_question: str  # complete standalone question for this turn
+    route: str  # clarify | retrieve | abstain (path taken this turn)
     missing_detail: Optional[str]
     clarifying_question: Optional[str]
     pending_question: Optional[str]  # unresolved question kept across turns by clarify

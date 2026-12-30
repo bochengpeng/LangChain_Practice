@@ -17,18 +17,44 @@ STOPWORDS = set(
     "please should so that the their then there this to us was we what when where which who will "
     "with would you your".split()
 )
+# Words that appear in many questions but say nothing about the policy topic.
+GENERIC_WORDS = {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
+
+
+class PolicyRetriever(BaseRetriever):
+    """BM25 retriever that drops chunks sharing no topical word with the query.
+
+    An empty result means "nothing relevant", which the graph turns into an abstain.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    chunks: List[Document]
+    bm25: Any
+    k: int = 4
+    min_score: float = 0.5
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun | None = None
+    ) -> List[Document]:
+        generic = {stem_word(word) for word in GENERIC_WORDS}
+        tokens = [t for t in tokenize(query) if t not in generic]
+        if not tokens:
+            return []
+        scores = self.bm25.get_scores(tokens)
+        ranked = sorted(zip(scores, self.chunks), key=lambda pair: pair[0], reverse=True)
+        return [
+            Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
+            for score, doc in ranked[: self.k]
+            if score > self.min_score
+        ]
+
+
 def stem_word(word: str) -> str:
     for suffix in ("ing", "ed", "s"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 3:
             return word[: -len(suffix)]
     return word
-
-
-# Words that appear in many questions but say nothing about the policy topic.
-GENERIC = {
-    stem_word(word)
-    for word in {"campus", "student", "helpdesk", "policy", "use", "get", "need", "want", "help"}
-}
 
 
 def tokenize(text: str) -> List[str]:
@@ -64,33 +90,6 @@ def load_policy_chunks() -> List[Document]:
     for path in policy_files:
         chunks.extend(parse_policy_file(path, splitter))
     return chunks
-
-
-class PolicyRetriever(BaseRetriever):
-    """BM25 retriever that drops chunks sharing no topical word with the query.
-    An empty result means "nothing relevant", which the graph turns into an abstain.
-    """
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    chunks: List[Document]
-    bm25: Any
-    k: int = 4
-    min_score: float = 0.5
-
-    def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun | None = None
-    ) -> List[Document]:
-        tokens = [t for t in tokenize(query) if t not in GENERIC]
-        if not tokens:
-            return []
-        scores = self.bm25.get_scores(tokens)
-        ranked = sorted(zip(scores, self.chunks), key=lambda pair: pair[0], reverse=True)
-        return [
-            Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
-            for score, doc in ranked[: self.k]
-            if score > self.min_score
-        ]
 
 
 def build_retriever(k: int = 4) -> PolicyRetriever:

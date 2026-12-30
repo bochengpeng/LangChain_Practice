@@ -1,10 +1,22 @@
 """Offline tests of graph wiring, multi-turn clarification, conditional policies,
 thread isolation, and situational LangMem (fake LLM)."""
+from langchain_core.runnables import RunnableLambda
 import pytest
 
-from fakes import FakeLLM
+from fakes import FakeLLM, FakeMemoryStoreManager
 from graph import ABSTAIN_MESSAGE, ask, build_graph
 from retrieval import build_retriever, load_policy_chunks
+
+
+class AlwaysClarifyLLM(RunnableLambda):
+    def __init__(self):
+        super().__init__(_stub_answer)
+
+    def with_structured_output(self, schema, **kwargs):
+        return RunnableLambda(_always_clarify)
+
+    def create_memory_manager(self, store):
+        return FakeMemoryStoreManager(store)
 
 
 @pytest.fixture()
@@ -263,20 +275,7 @@ def _stub_answer(_prompt_value):
 
 
 def test_memory_guard_overrides_stubborn_clarify_llm():
-    from langchain_core.runnables import RunnableLambda
     from memory import UserPreference, build_memory_store, namespace_for_user
-
-    class AlwaysClarifyLLM(RunnableLambda):
-        def __init__(self):
-            super().__init__(_stub_answer)
-
-        def with_structured_output(self, schema, **kwargs):
-            return RunnableLambda(_always_clarify)
-
-        def create_memory_manager(self, store):
-            from fakes import FakeMemoryStoreManager
-
-            return FakeMemoryStoreManager(store)
 
     store = build_memory_store()
     alice_ns = namespace_for_user("alice")
