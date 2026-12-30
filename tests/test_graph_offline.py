@@ -9,14 +9,24 @@ from retrieval import build_retriever, load_policy_chunks
 
 
 class AlwaysClarifyLLM(RunnableLambda):
-    def __init__(self):
-        super().__init__(_stub_answer)
+    """Stub LLM that always routes to clarify for testing the Python memory guard."""
 
-    def with_structured_output(self, schema, **kwargs):
-        return RunnableLambda(_always_clarify)
 
-    def create_memory_manager(self, store):
-        return FakeMemoryStoreManager(store)
+def _init_always_clarify_llm(self: AlwaysClarifyLLM) -> None:
+    RunnableLambda.__init__(self, _stub_answer)
+
+
+def _always_clarify_structured_output(self: AlwaysClarifyLLM, schema, **kwargs):
+    return RunnableLambda(_always_clarify)
+
+
+def _always_clarify_memory_manager(self: AlwaysClarifyLLM, store):
+    return FakeMemoryStoreManager(store)
+
+
+AlwaysClarifyLLM.__init__ = _init_always_clarify_llm
+AlwaysClarifyLLM.with_structured_output = _always_clarify_structured_output
+AlwaysClarifyLLM.create_memory_manager = _always_clarify_memory_manager
 
 
 @pytest.fixture()

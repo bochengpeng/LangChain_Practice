@@ -80,56 +80,68 @@ class UserPreference(BaseModel):
 class JsonFileStore(InMemoryStore):
     """InMemoryStore backed by a local JSON file so memories survive app restarts."""
 
-    def __init__(self, path: Path):
-        super().__init__()
-        self.path = Path(path)
-        self._load()
+    path: Path
 
-    def _load(self) -> None:
-        if not self.path.exists():
-            return
-        try:
-            records = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("Could not load saved memories from %s: %s", self.path, exc)
-            return
-        if not isinstance(records, list):
-            return
-        now = datetime.now(timezone.utc)
-        for entry in records:
-            namespace = tuple(entry.get("namespace", ()))
-            key = entry.get("key")
-            value = entry.get("value")
-            if not namespace or not isinstance(key, str) or not isinstance(value, dict):
-                continue
-            self._data[namespace][key] = Item(
-                value=dict(value),
-                key=key,
-                namespace=namespace,
-                created_at=now,
-                updated_at=now,
+
+def _init_json_store(self: JsonFileStore, path: Path) -> None:
+    InMemoryStore.__init__(self)
+    self.path = Path(path)
+    _load_json_store(self)
+
+
+def _load_json_store(self: JsonFileStore) -> None:
+    if not self.path.exists():
+        return
+    try:
+        records = json.loads(self.path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        log.warning("Could not load saved memories from %s: %s", self.path, exc)
+        return
+    if not isinstance(records, list):
+        return
+    now = datetime.now(timezone.utc)
+    for entry in records:
+        namespace = tuple(entry.get("namespace", ()))
+        key = entry.get("key")
+        value = entry.get("value")
+        if not namespace or not isinstance(key, str) or not isinstance(value, dict):
+            continue
+        self._data[namespace][key] = Item(
+            value=dict(value),
+            key=key,
+            namespace=namespace,
+            created_at=now,
+            updated_at=now,
+        )
+
+
+def _save_json_store(self: JsonFileStore) -> None:
+    records = []
+    for namespace, bucket in self._data.items():
+        for key, item in bucket.items():
+            records.append(
+                {
+                    "namespace": list(namespace),
+                    "key": key,
+                    "value": item.value,
+                }
             )
+    self.path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+    tmp_path.replace(self.path)
 
-    def _save(self) -> None:
-        records = []
-        for namespace, bucket in self._data.items():
-            for key, item in bucket.items():
-                records.append(
-                    {
-                        "namespace": list(namespace),
-                        "key": key,
-                        "value": item.value,
-                    }
-                )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
-        tmp_path.replace(self.path)
 
-    def _apply_put_ops(self, put_ops) -> None:
-        super()._apply_put_ops(put_ops)
-        if put_ops:
-            self._save()
+def _apply_json_put_ops(self: JsonFileStore, put_ops) -> None:
+    InMemoryStore._apply_put_ops(self, put_ops)
+    if put_ops:
+        _save_json_store(self)
+
+
+JsonFileStore.__init__ = _init_json_store
+JsonFileStore._load = _load_json_store
+JsonFileStore._save = _save_json_store
+JsonFileStore._apply_put_ops = _apply_json_put_ops
 
 
 def namespace_for_user(user_id: str) -> Tuple[str, ...]:

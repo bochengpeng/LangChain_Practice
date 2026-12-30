@@ -16,178 +16,192 @@ from memory import UserPreference, namespace_for_user
 class FakeMemoryStoreManager:
     """Deterministic offline stand-in for langmem.create_memory_store_manager."""
 
-    def __init__(self, store):
-        self.store = store
-
-    def invoke(self, payload: dict, config=None, **_kwargs):
-        user_id = (config or {}).get("configurable", {}).get("user_id")
-        if not user_id:
-            return []
-        human_texts = [
-            m.content.lower()
-            for m in payload.get("messages", [])
-            if isinstance(m, HumanMessage)
-        ]
-        if not human_texts:
-            return []
-        latest = human_texts[-1]
-        if _is_one_off_override(latest):
-            return []
-
-        durable_cue = _has_any(
-            latest,
-            ("usually", "always", "normally", "prefer", "remember", "now", "i am a ", "i'm a "),
-        )
-        if not durable_cue:
-            return []
-
-        ns = namespace_for_user(user_id)
-        saved: List[Dict] = []
-
-        # Printing situational preferences
-        if _has_any(latest, ("assignment", "coursework")) and "from home" in latest:
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "printing_preference:standard assignments",
-                    "printing_preference",
-                    "standard assignments",
-                    "Usually prints standard A4 from home via the web print portal",
-                )
-            )
-        elif _has_any(latest, ("assignment", "coursework")) and "on campus" in latest:
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "printing_preference:standard assignments",
-                    "printing_preference",
-                    "standard assignments",
-                    "Usually prints standard A4 on campus",
-                )
-            )
-        elif "print" in latest and "from home" in latest:
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "printing_preference:general",
-                    "printing_preference",
-                    "general",
-                    "Usually prints standard A4 from home",
-                )
-            )
-        elif "print" in latest and "on campus" in latest:
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "printing_preference:general",
-                    "printing_preference",
-                    "general",
-                    "Usually prints standard A4 on campus",
-                )
-            )
-
-        if _has_any(latest, ("poster", "a3")) and _has_any(latest, ("media lab", "plotter", "building c")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "printing_preference:poster printing",
-                    "printing_preference",
-                    "poster printing",
-                    "Uses the Media Lab A3 plotter in Building C",
-                )
-            )
-
-        # WiFi OS preferences
-        if _has_any(latest, ("macos", "macbook")) and _has_any(latest, ("wifi", "wi-fi", "campusnet", "laptop")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "wifi_device:daily laptop",
-                    "wifi_device",
-                    "daily laptop WiFi",
-                    "Uses macOS on CampusNet",
-                )
-            )
-        elif "linux" in latest and _has_any(latest, ("wifi", "wi-fi", "campusnet")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "wifi_device:linux laptop",
-                    "wifi_device",
-                    "daily laptop WiFi",
-                    "Uses Linux on CampusNet",
-                )
-            )
-
-        # Laptop loan preferences
-        if _has_any(latest, ("gpu", "ai", "coding")) and _has_any(latest, ("loan", "borrow", "workstation", "linux")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "laptop_loan_preference:ai project",
-                    "laptop_loan_preference",
-                    "AI or coding project loan",
-                    "Prefers a 3-day Linux GPU workstation from Building D",
-                )
-            )
-        elif _has_any(latest, ("study", "same-day", "same day")) and _has_any(latest, ("loan", "borrow", "laptop")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "laptop_loan_preference:same-day study",
-                    "laptop_loan_preference",
-                    "same-day study loan",
-                    "Prefers a 1-day study loan from the Main Library Desk",
-                )
-            )
-
-        # Account role preference
-        if _has_any(latest, ("enrolled student", "i am a student", "i'm a student")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "account_role:general",
-                    "account_role",
-                    "general",
-                    "Enrolled student",
-                )
-            )
-
-        # Response style preference
-        if _has_any(latest, ("bullet", "concise", "short")):
-            saved.append(
-                _put_preference(
-                    self.store,
-                    ns,
-                    "response_style:general",
-                    "response_style",
-                    "general",
-                    "Prefers concise bullet-point answers",
-                )
-            )
-
-        return saved
-
 
 class FakeLLM(RunnableLambda):
-    def __init__(self):
-        super().__init__(_answer)
+    """Deterministic offline stand-in for the real Gemini chat model."""
 
-    def with_structured_output(self, schema, **kwargs):
-        return RunnableLambda(_classify)
 
-    def create_memory_manager(self, store):
-        return FakeMemoryStoreManager(store)
+def _init_fake_memory_manager(self: FakeMemoryStoreManager, store) -> None:
+    self.store = store
+
+
+def _invoke_fake_memory_manager(self: FakeMemoryStoreManager, payload: dict, config=None, **_kwargs):
+    user_id = (config or {}).get("configurable", {}).get("user_id")
+    if not user_id:
+        return []
+    human_texts = [
+        m.content.lower()
+        for m in payload.get("messages", [])
+        if isinstance(m, HumanMessage)
+    ]
+    if not human_texts:
+        return []
+    latest = human_texts[-1]
+    if _is_one_off_override(latest):
+        return []
+
+    durable_cue = _has_any(
+        latest,
+        ("usually", "always", "normally", "prefer", "remember", "now", "i am a ", "i'm a "),
+    )
+    if not durable_cue:
+        return []
+
+    ns = namespace_for_user(user_id)
+    saved: List[Dict] = []
+
+    # Printing situational preferences
+    if _has_any(latest, ("assignment", "coursework")) and "from home" in latest:
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "printing_preference:standard assignments",
+                "printing_preference",
+                "standard assignments",
+                "Usually prints standard A4 from home via the web print portal",
+            )
+        )
+    elif _has_any(latest, ("assignment", "coursework")) and "on campus" in latest:
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "printing_preference:standard assignments",
+                "printing_preference",
+                "standard assignments",
+                "Usually prints standard A4 on campus",
+            )
+        )
+    elif "print" in latest and "from home" in latest:
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "printing_preference:general",
+                "printing_preference",
+                "general",
+                "Usually prints standard A4 from home",
+            )
+        )
+    elif "print" in latest and "on campus" in latest:
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "printing_preference:general",
+                "printing_preference",
+                "general",
+                "Usually prints standard A4 on campus",
+            )
+        )
+
+    if _has_any(latest, ("poster", "a3")) and _has_any(latest, ("media lab", "plotter", "building c")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "printing_preference:poster printing",
+                "printing_preference",
+                "poster printing",
+                "Uses the Media Lab A3 plotter in Building C",
+            )
+        )
+
+    # WiFi OS preferences
+    if _has_any(latest, ("macos", "macbook")) and _has_any(latest, ("wifi", "wi-fi", "campusnet", "laptop")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "wifi_device:daily laptop",
+                "wifi_device",
+                "daily laptop WiFi",
+                "Uses macOS on CampusNet",
+            )
+        )
+    elif "linux" in latest and _has_any(latest, ("wifi", "wi-fi", "campusnet")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "wifi_device:linux laptop",
+                "wifi_device",
+                "daily laptop WiFi",
+                "Uses Linux on CampusNet",
+            )
+        )
+
+    # Laptop loan preferences
+    if _has_any(latest, ("gpu", "ai", "coding")) and _has_any(latest, ("loan", "borrow", "workstation", "linux")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "laptop_loan_preference:ai project",
+                "laptop_loan_preference",
+                "AI or coding project loan",
+                "Prefers a 3-day Linux GPU workstation from Building D",
+            )
+        )
+    elif _has_any(latest, ("study", "same-day", "same day")) and _has_any(latest, ("loan", "borrow", "laptop")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "laptop_loan_preference:same-day study",
+                "laptop_loan_preference",
+                "same-day study loan",
+                "Prefers a 1-day study loan from the Main Library Desk",
+            )
+        )
+
+    # Account role preference
+    if _has_any(latest, ("enrolled student", "i am a student", "i'm a student")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "account_role:general",
+                "account_role",
+                "general",
+                "Enrolled student",
+            )
+        )
+
+    # Response style preference
+    if _has_any(latest, ("bullet", "concise", "short")):
+        saved.append(
+            _put_preference(
+                self.store,
+                ns,
+                "response_style:general",
+                "response_style",
+                "general",
+                "Prefers concise bullet-point answers",
+            )
+        )
+
+    return saved
+
+
+def _init_fake_llm(self: FakeLLM) -> None:
+    RunnableLambda.__init__(self, _answer)
+
+
+def _fake_with_structured_output(self: FakeLLM, schema, **kwargs):
+    return RunnableLambda(_classify)
+
+
+def _fake_create_memory_manager(self: FakeLLM, store):
+    return FakeMemoryStoreManager(store)
+
+
+FakeMemoryStoreManager.__init__ = _init_fake_memory_manager
+FakeMemoryStoreManager.invoke = _invoke_fake_memory_manager
+FakeLLM.__init__ = _init_fake_llm
+FakeLLM.with_structured_output = _fake_with_structured_output
+FakeLLM.create_memory_manager = _fake_create_memory_manager
 
 
 def _text(prompt_value) -> str:
