@@ -51,17 +51,15 @@ from retrieval import build_retriever  # noqa: E402
 
 @st.cache_resource
 def load_systems():
+    retriever = build_retriever()
     if os.getenv("HELPDESK_FAKE") == "1":
         from fakes import FakeLLM
         llm = FakeLLM()
         store = build_memory_store()
-    else:
-        from config import get_llm
-        llm = get_llm()
-        store = build_memory_store(DEFAULT_MEMORY_STORE_PATH)
-    retriever = build_retriever()
+        return build_graph(llm=llm, retriever=retriever, store=store), build_baseline(llm=llm, retriever=retriever)
+    store = build_memory_store(DEFAULT_MEMORY_STORE_PATH)
     # One shared graph/checkpointer/store; each session uses its own thread_id and optional user_id.
-    return build_graph(llm=llm, retriever=retriever, store=store), build_baseline(llm=llm, retriever=retriever)
+    return build_graph(retriever=retriever, store=store), build_baseline(retriever=retriever)
 
 
 COMMON_QUESTIONS = (
@@ -206,7 +204,11 @@ def handle_prompt(graph, baseline, mode: str, prompt: str) -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
-            out = answer_prompt(graph, baseline, mode, prompt)
+            try:
+                out = answer_prompt(graph, baseline, mode, prompt)
+            except Exception as err:
+                st.error(f"The Gemini API is temporarily unavailable ({err}). Please try again in a moment.")
+                return
         sources = ", ".join(out["retrieved_sources"]) or "none"
         meta = f"route: {out['route']} · retrieved sources: {sources}"
         if mode == "LangGraph workflow" and st.session_state.user_id.strip():

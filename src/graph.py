@@ -18,7 +18,7 @@ from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from baseline import cited_sources
-from config import get_llm
+from config import get_fallback_llms, get_llm
 from memory import (
     DEFAULT_MEMORY_STORE_PATH,
     build_memory_manager,
@@ -192,16 +192,26 @@ def abstain(state: AgentState) -> AgentState:
     }
 
 
-def remember(state: AgentState, config: RunnableConfig, *, store: BaseStore, memory_manager) -> AgentState:
+def remember(
+    state: AgentState,
+    config: RunnableConfig,
+    *,
+    store: BaseStore,
+    memory_manager,
+    fallback_memory_managers=None,
+) -> AgentState:
     """Use LangMem to extract or update durable user preferences in the LangGraph store."""
     uid = _user_id(config)
     if not uid:
         return {}
     recent = state["messages"][-4:]
-    try:
-        memory_manager.invoke({"messages": recent}, config=config)
-    except Exception as exc:
-        log.warning("LangMem memory update skipped for user=%s: %s", uid, exc)
+    managers = [memory_manager, *(fallback_memory_managers or [])]
+    for manager in managers:
+        try:
+            manager.invoke({"messages": recent}, config=config)
+            break
+        except Exception as exc:
+            log.warning("LangMem memory update attempt failed for user=%s: %s", uid, exc)
     updated = load_user_memories(store, uid)
     log.info("remember user=%s memories=%d", uid, len(updated))
     return {"user_memories": updated}
@@ -217,13 +227,27 @@ def after_retrieve(state: AgentState) -> str:
     return "abstain"
 
 
-def build_graph(llm=None, retriever=None, checkpointer=None, store=None, memory_manager=None):
-    llm = llm or get_llm()
+def build_graph(llm=None, retriever=None, checkpointer=None, store=None, memory_manager=None, fallback_llms=None):
+    if llm is None:
+        llm = get_llm()
+        if fallback_llms is None:
+            fallback_llms = get_fallback_llms()
+    else:
+        fallback_llms = fallback_llms or []
     retriever = retriever or build_retriever()
     store = store or build_memory_store()
     memory_manager = memory_manager or build_memory_manager(llm, store)
+    fallback_memory_managers = [build_memory_manager(fb, store) for fb in fallback_llms]
+
     classifier = CLASSIFY_PROMPT | llm.with_structured_output(Classification)
     answerer = GRAPH_ANSWER_PROMPT | llm | StrOutputParser()
+    if fallback_llms:
+        classifier = classifier.with_fallbacks(
+            [CLASSIFY_PROMPT | fb.with_structured_output(Classification) for fb in fallback_llms]
+        )
+        answerer = answerer.with_fallbacks(
+            [GRAPH_ANSWER_PROMPT | fb | StrOutputParser() for fb in fallback_llms]
+        )
 
     workflow = StateGraph(AgentState)
     workflow.add_node("load_memories", load_memories)
@@ -232,7 +256,10 @@ def build_graph(llm=None, retriever=None, checkpointer=None, store=None, memory_
     workflow.add_node("retrieve", partial(retrieve, retriever=retriever))
     workflow.add_node("answer", partial(answer, answerer=answerer))
     workflow.add_node("abstain", abstain)
-    workflow.add_node("remember", partial(remember, memory_manager=memory_manager))
+    workflow.add_node(
+        "remember",
+        partial(remember, memory_manager=memory_manager, fallback_memory_managers=fallback_memory_managers),
+    )
     workflow.add_edge(START, "load_memories")
     workflow.add_edge("load_memories", "classify")
     workflow.add_conditional_edges(

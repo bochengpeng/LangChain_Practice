@@ -7,7 +7,7 @@ from typing import Dict
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnableLambda
 
-from config import get_llm
+from config import get_fallback_llms, get_llm
 from prompts import BASELINE_ANSWER_PROMPT
 from retrieval import build_retriever, format_passages
 
@@ -18,11 +18,20 @@ def baseline_step(question: str, retriever, answer_chain) -> Dict:
     return {"docs": docs, "answer": answer}
 
 
-def build_baseline(llm=None, retriever=None):
+def build_baseline(llm=None, retriever=None, fallback_llms=None):
     """Fixed pipeline: retrieve -> prompt -> model -> parse. Takes a question string."""
-    llm = llm or get_llm()
+    if llm is None:
+        llm = get_llm()
+        if fallback_llms is None:
+            fallback_llms = get_fallback_llms()
+    else:
+        fallback_llms = fallback_llms or []
     retriever = retriever or build_retriever()
     answer_chain = BASELINE_ANSWER_PROMPT | llm | StrOutputParser()
+    if fallback_llms:
+        answer_chain = answer_chain.with_fallbacks(
+            [BASELINE_ANSWER_PROMPT | fb | StrOutputParser() for fb in fallback_llms]
+        )
     return RunnableLambda(partial(baseline_step, retriever=retriever, answer_chain=answer_chain))
 
 

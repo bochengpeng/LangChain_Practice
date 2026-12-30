@@ -12,6 +12,10 @@ class AlwaysClarifyLLM(RunnableLambda):
     """Stub LLM that always routes to clarify for testing the Python memory guard."""
 
 
+class FailingLLM(RunnableLambda):
+    """Stub LLM that always raises a 503 error to test automatic model fallbacks."""
+
+
 def _init_always_clarify_llm(self: AlwaysClarifyLLM) -> None:
     RunnableLambda.__init__(self, _stub_answer)
 
@@ -24,9 +28,28 @@ def _always_clarify_memory_manager(self: AlwaysClarifyLLM, store):
     return FakeMemoryStoreManager(store)
 
 
+def _raise_503(_prompt_value):
+    raise RuntimeError("503 UNAVAILABLE: simulated high demand")
+
+
+def _init_failing_llm(self: FailingLLM) -> None:
+    RunnableLambda.__init__(self, _raise_503)
+
+
+def _failing_structured_output(self: FailingLLM, schema, **kwargs):
+    return RunnableLambda(_raise_503)
+
+
+def _failing_memory_manager(self: FailingLLM, store):
+    return RunnableLambda(_raise_503)
+
+
 AlwaysClarifyLLM.__init__ = _init_always_clarify_llm
 AlwaysClarifyLLM.with_structured_output = _always_clarify_structured_output
 AlwaysClarifyLLM.create_memory_manager = _always_clarify_memory_manager
+FailingLLM.__init__ = _init_failing_llm
+FailingLLM.with_structured_output = _failing_structured_output
+FailingLLM.create_memory_manager = _failing_memory_manager
 
 
 @pytest.fixture()
@@ -350,3 +373,11 @@ def test_memory_guard_respects_explicit_override_and_goal_less_statement():
     assert resolve_clarify_with_memories("Today only I need to print on campus.", records) is None
     assert resolve_clarify_with_memories("I cannot access my recovery email.", records) is None
     assert resolve_clarify_with_memories("I can't log in.", records) is None
+
+
+def test_graph_falls_back_automatically_on_503_error():
+    g = build_graph(llm=FailingLLM(), fallback_llms=[FakeLLM()], retriever=build_retriever())
+    out = ask(g, "I usually print standard A4 from home. How do I print?", "fb-1", user_id="fallback-user")
+    assert out["route"] == "retrieve"
+    assert "Source: P2" in out["answer"]
+    assert any("from home" in m.lower() for m in out["user_memories"])

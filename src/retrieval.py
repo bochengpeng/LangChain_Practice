@@ -25,13 +25,11 @@ class PolicyRetriever(BaseRetriever):
     """BM25 retriever that drops chunks sharing no topical word with the query.
     An empty result means "nothing relevant", which the graph turns into an abstain.
     """
-
     model_config = ConfigDict(arbitrary_types_allowed=True)
     chunks: List[Document]
     bm25: Any
     k: int = 4
     min_score: float = 0.5
-
 
 def stem_word(word: str) -> str:
     for suffix in ("ing", "ed", "s"):
@@ -85,8 +83,7 @@ def _get_relevant_documents(
     ranked = sorted(zip(scores, self.chunks), key=lambda pair: pair[0], reverse=True)
     return [
         Document(page_content=doc.page_content, metadata={**doc.metadata, "score": float(score)})
-        for score, doc in ranked[: self.k]
-        if score > self.min_score
+        for score, doc in ranked[: self.k] if score > self.min_score
     ]
 
 PolicyRetriever._get_relevant_documents = _get_relevant_documents
